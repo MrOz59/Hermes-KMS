@@ -27,6 +27,17 @@ subject to change between minor releases.
 
 ## [Unreleased]
 
+### Added
+- `SET_OUTPUT` takes `HERMES_KMS_SET_OUTPUT_SDR_ONLY` (uapi 15, capability
+  `HERMES_KMS_CAP_SDR_ONLY_OUTPUT`). On a card loaded with `hdr_enable`, the
+  output connects as an SDR monitor: its EDID is the base block without the
+  HDR extension, and commits with HDR metadata or a BT2020 colorspace are
+  refused. A host can then give a client that asked for SDR an SDR session
+  even when the compositor (Gamescope with Steam, for one) turns HDR on
+  whenever the monitor offers it. Changing the flag on a connected output
+  re-probes the connector and sends a hotplug. Older drivers reject the flag
+  with `-EINVAL`.
+
 ### Changed
 - Refer to Hermes consistently in the EGL/CUDA validation tool and driver test diagnostics.
 

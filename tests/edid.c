@@ -17,6 +17,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "../kernel/hermes-kms/hermes_kms_edid.h"
 
@@ -389,6 +390,28 @@ static void check_base_with_extension(const struct hermes_kms_edid_config *confi
 	      "%s: published size is %u, expected %u (base + extension)", what,
 	      hermes_kms_edid_size(edid),
 	      (unsigned int)(2 * HERMES_KMS_EDID_SIZE));
+
+	/*
+	 * An SDR-only connect publishes the base block alone: a valid
+	 * single-block EDID, the same monitor apart from the extension count.
+	 */
+	{
+		u8 base[HERMES_KMS_EDID_SIZE];
+		u8 plain[HERMES_KMS_EDID_SIZE];
+
+		hermes_kms_edid_base_only(base, edid);
+		check_structure(base, what);
+		CHECK(base[HERMES_KMS_EDID_EXT_COUNT_OFFSET] == 0,
+		      "%s: SDR-only EDID declares %u extensions", what,
+		      base[HERMES_KMS_EDID_EXT_COUNT_OFFSET]);
+		CHECK(hermes_kms_edid_size(base) == HERMES_KMS_EDID_SIZE,
+		      "%s: SDR-only EDID publishes %u bytes", what,
+		      hermes_kms_edid_size(base));
+		hermes_kms_build_edid(plain, 1, config);
+		CHECK(memcmp(base, plain, HERMES_KMS_EDID_SIZE) == 0,
+		      "%s: SDR-only EDID differs from the plain SDR base block",
+		      what);
+	}
 }
 
 /*
