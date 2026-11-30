@@ -32,6 +32,10 @@ subject to change between minor releases.
 
 ### Fixed
 
+- The output index userspace chooses with SELECT_OUTPUT or SESSION_ACCESS is
+  clamped with `array_index_nospec()` before it selects an output, so a
+  mispredicted bounds check cannot read past the output array speculatively.
+
 - The module builds on Linux 7.4. That release removed `.reset` from
   `struct drm_crtc_funcs` and `struct drm_plane_funcs` in favour of the
   `atomic_create_state` callback added in 7.3, and `drm_mode_config_reset()`
