@@ -32,6 +32,12 @@ subject to change between minor releases.
 
 ### Fixed
 
+- A connector's status in sysfs follows the output when it is connected or
+  disconnected. DRM only refreshed it on a probe, so a session card whose
+  compositor had exited kept reading `connected` after its output was turned
+  off (or its owner closed the card). The driver now stores the detected state
+  before announcing the hotplug, whether or not `hotplug_events` is on.
+
 - The module builds on Linux 7.4. That release removed `.reset` from
   `struct drm_crtc_funcs` and `struct drm_plane_funcs` in favour of the
   `atomic_create_state` callback added in 7.3, and `drm_mode_config_reset()`
