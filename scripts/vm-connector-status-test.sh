@@ -85,8 +85,8 @@ run_case()
 	"$CTL" hold 1920x1080@60 >"$TEST_TMP/$label-hold.log" 2>&1 &
 	HOLDER=$!
 	sleep 1
-	# A probe stores "connected", as a compositor's would.
-	timeout -k 1s 20s modetest -M hermes-kms -c >/dev/null 2>&1 || true
+	# Writing "detect" probes the connector, as a compositor would.
+	echo detect >"$CONN/status"
 	check "$label: status while held" "connected" "$(cat "$CONN/status")"
 
 	kill "$HOLDER"
@@ -107,10 +107,6 @@ run_case()
 }
 [ -f "$KO" ] || { printf 'module not built: %s\n' "$KO" >&2; exit 1; }
 [ -x "$CTL" ] || { printf 'hermes-kmsctl not built: run make tools\n' >&2; exit 1; }
-command -v modetest >/dev/null || {
-	printf 'modetest is required\n' >&2
-	exit 1
-}
 [ ! -d /sys/module/hermes_kms ] || {
 	printf 'hermes_kms is already loaded; use a disposable VM or unload it first\n' >&2
 	exit 1
