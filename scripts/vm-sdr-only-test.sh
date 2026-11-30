@@ -11,7 +11,7 @@
 # What this pins down:
 #
 #   1. An output held with --sdr-only publishes the 128-byte base EDID with no
-#      extension, and modetest still sees the connector.
+#      extension.
 #   2. The same output held without the flag publishes the 256-byte EDID with
 #      the CTA extension again: the flag does not stick past its connect.
 #   3. The SDR EDID is the HDR EDID's base block, apart from the extension
