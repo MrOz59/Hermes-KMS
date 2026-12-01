@@ -96,6 +96,19 @@ int main(void)
 		CHECK(errno == ENOTTY || errno == EINVAL);
 		unsetenv("HERMES_KMS_PAIR_TRACE");
 		close(fd);
+
+		/* The trace probe may miss the sysfs marker and set ENOENT.
+		 * Compare the error to the same ioctl with tracing disabled. */
+		fd = open("/dev/zero", O_RDWR);
+		if (fd < 0)
+			return 2;
+		CHECK(drmIoctl(fd, DRM_IOCTL_MODE_ATOMIC, &a) == -1);
+		int original_errno = errno;
+		setenv("HERMES_KMS_PAIR_TRACE", "1", 1);
+		CHECK(drmIoctl(fd, DRM_IOCTL_MODE_ATOMIC, &a) == -1);
+		CHECK(errno == original_errno);
+		unsetenv("HERMES_KMS_PAIR_TRACE");
+		close(fd);
 	}
 
 	/* Folding: libdrm returned one entry for card2 (card3 folded into it).

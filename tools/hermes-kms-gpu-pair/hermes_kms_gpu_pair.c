@@ -608,12 +608,12 @@ int drmIoctl(int fd, unsigned long request, void *arg)
 		return -1;
 	}
 	ret = real(fd, request, arg);
-	if (ret == 0 || request != DRM_IOCTL_MODE_ATOMIC || hkp_in_trace || !hkp_trace() || !hkp_is_hermes_fd(fd))
-		return ret;
 	err = errno;
-	hkp_in_trace = 1;
-	hkp_trace_commit(fd, arg, err);
-	hkp_in_trace = 0;
+	if (ret != 0 && request == DRM_IOCTL_MODE_ATOMIC && !hkp_in_trace && hkp_trace() && hkp_is_hermes_fd(fd)) {
+		hkp_in_trace = 1;
+		hkp_trace_commit(fd, arg, err);
+		hkp_in_trace = 0;
+	}
 	errno = err;
 	return ret;
 }
