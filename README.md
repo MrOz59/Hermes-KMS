@@ -28,6 +28,7 @@ multi-session runtime tests have been completed against the release artifacts.
 
 Documentation: [driver design](docs/driver-design.md),
 [configfs attributes and examples](docs/configfs.md),
+[compositors on Hermes-KMS cards](docs/compositors.md),
 [HDR capture contract](docs/hdr-capture.md), [roadmap](docs/roadmap.md), and
 [upstream references](docs/references.md).
 
@@ -148,6 +149,11 @@ import and NV12/P010 scanout are not validated. HDR advertisement and per-frame
 colour metadata are implemented; a consumer must support the
 [HDR capture contract](docs/hdr-capture.md) and validate its conversion, encoder
 and client. See the [roadmap](docs/roadmap.md) for remaining work.
+
+To drive a card with a compositor, see [compositors on Hermes-KMS cards](docs/compositors.md):
+Gamescope works as is; KWin needs the GPU pairing preload, and
+`/usr/lib/hermes-kms/hermes-kms-kwin` starts stock KWin with it so frames reach
+the card from the GPU, 10-bit and HDR included, without a CPU copy.
 
 The kernel module is GPL-2.0, while the installed UAPI has the Linux syscall-note
 exception and the optional userspace session helper is MIT-licensed. This keeps
