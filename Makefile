@@ -295,6 +295,25 @@ uninstall-uapi:
 	-rmdir '$(DESTDIR)$(HERMES_INCLUDE_DIR)'
 	-rmdir '$(DESTDIR)$(HERMES_LICENSE_DIR)'
 
+# Compositor preload that pairs Hermes-KMS cards with the real GPU so the
+# compositor renders on the GPU and hands buffers to the card by dma-buf,
+# instead of a per-frame CPU copy. Needs libdrm and gbm headers only.
+GPU_PAIR_CFLAGS := $(shell pkg-config --cflags libdrm gbm 2>/dev/null)
+GPU_PAIR_LIBS := $(shell pkg-config --libs libdrm 2>/dev/null)
+
+.PHONY: gpu-pair check-gpu-pair
+gpu-pair: tools/hermes-kms-gpu-pair/libhermes-kms-gpu-pair.so
+
+tools/hermes-kms-gpu-pair/libhermes-kms-gpu-pair.so: tools/hermes-kms-gpu-pair/hermes_kms_gpu_pair.c
+	@test -n "$(GPU_PAIR_CFLAGS)$(GPU_PAIR_LIBS)" || { printf 'missing libdrm/gbm pkg-config metadata\n' >&2; exit 1; }
+	$(CC) $(CFLAGS) -fPIC -shared $(GPU_PAIR_CFLAGS) -o $@ $< -ldl $(GPU_PAIR_LIBS)
+
+check-gpu-pair: tools/hermes-kms-gpu-pair/libhermes-kms-gpu-pair.so
+	$(CC) $(CFLAGS) $(GPU_PAIR_CFLAGS) -o tools/hermes-kms-gpu-pair/test_gpu_pair \
+		tools/hermes-kms-gpu-pair/test_gpu_pair.c tools/hermes-kms-gpu-pair/libhermes-kms-gpu-pair.so \
+		-Wl,-rpath,'$$ORIGIN' $(GPU_PAIR_LIBS)
+	tools/hermes-kms-gpu-pair/test_gpu_pair
+
 tools: tools/hermes-kmsctl/hermes-kmsctl tools/hermes-kms-import-check/hermes-kms-import-check \
 	tools/hermes-egl-import-check/hermes-egl-import-check tools/hermes-egl-import-check/pitch-detect \
 	tools/hermes-sysmem-import-check/hermes-sysmem-import-check \
@@ -420,6 +439,7 @@ uninstall-dev-udev:
 clean-tools:
 	$(RM) tests/hdr-capture
 	$(RM) tools/hermes-kmsctl/hermes-kmsctl
+	$(RM) tools/hermes-kms-gpu-pair/libhermes-kms-gpu-pair.so tools/hermes-kms-gpu-pair/test_gpu_pair
 	$(RM) tools/hermes-kms-import-check/hermes-kms-import-check
 	$(RM) tools/hermes-egl-import-check/hermes-egl-import-check
 	$(RM) tools/hermes-egl-import-check/pitch-detect
