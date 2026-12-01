@@ -12,7 +12,8 @@ _pkgbase=hermes-kms
 pkgver=0.4.1
 pkgrel=1
 pkgdesc="Hermes-KMS zero-copy virtual display DRM/KMS driver (DKMS)"
-arch=('any')
+# x86_64 for the compositor package; the DKMS source and seat broker are 'any'.
+arch=('x86_64')
 url="https://github.com/MrOz59/Hermes-KMS"
 license=('GPL2' 'MIT')
 makedepends=('git' 'libdrm' 'mesa' 'pkgconf')
@@ -48,6 +49,7 @@ package_hermes-kms-dkms-git() {
   cd "$srcdir/Hermes-KMS"
 
   pkgdesc="Reusable virtual display DRM/KMS driver and public UAPI (DKMS)"
+  arch=('any')
   depends=('dkms' 'acl')
   provides=('hermes-kms')
   conflicts=('hermes-kms')
@@ -73,6 +75,7 @@ package_hermes-kms-seatd-git() {
   cd "$srcdir/Hermes-KMS"
 
   pkgdesc="Optional private seat broker for Hermes-KMS virtual displays"
+  arch=('any')
   depends=('hermes-kms-dkms-git' 'seatd')
   optdepends=('polkit: authorize hermes-kms-setup through pkexec')
   install="${_pkgbase}.install"
@@ -83,7 +86,6 @@ package_hermes-kms-compositor-git() {
   cd "$srcdir/Hermes-KMS"
 
   pkgdesc="KWin support for Hermes-KMS virtual displays: GPU rendering, 10-bit and HDR without a CPU copy"
-  arch=('x86_64')
   depends=('hermes-kms-dkms-git' 'libdrm' 'mesa')
   optdepends=('kwin: hermes-kms-kwin starts it on a Hermes-KMS card')
   make DESTDIR="$pkgdir" install-compositor

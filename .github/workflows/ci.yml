@@ -172,7 +172,7 @@ jobs:
           shopt -s nullglob
           core=(release-assets/hermes-kms-dkms-git-*.pkg.tar.zst)
           broker=(release-assets/hermes-kms-seatd-git-*.pkg.tar.zst)
-          compositor=(release-assets/hermes-kms-compositor-git-*.pkg.tar.zst)
+          compositor=(release-assets/hermes-kms-compositor-git-[0-9]*.pkg.tar.zst)
           test "${#core[@]}" -eq 1
           test "${#broker[@]}" -eq 1
           test "${#compositor[@]}" -eq 1
@@ -338,7 +338,7 @@ jobs:
           shopt -s nullglob
           core=(native-assets/hermes-kms-dkms_*.deb)
           broker=(native-assets/hermes-kms-seatd_*.deb)
-          compositor=(native-assets/hermes-kms-compositor_*.deb)
+          compositor=(native-assets/hermes-kms-compositor_[0-9]*.deb)
           test "${#core[@]}" -eq 1
           test "${#broker[@]}" -eq 1
           test "${#compositor[@]}" -eq 1
@@ -423,7 +423,7 @@ jobs:
           shopt -s nullglob
           core=(native-assets/hermes-kms-dkms-*.noarch.rpm)
           broker=(native-assets/hermes-kms-seatd-*.noarch.rpm)
-          compositor=(native-assets/hermes-kms-compositor-*.x86_64.rpm)
+          compositor=(native-assets/hermes-kms-compositor-[0-9]*.x86_64.rpm)
           test "${#core[@]}" -eq 1
           test "${#broker[@]}" -eq 1
           test "${#compositor[@]}" -eq 1
