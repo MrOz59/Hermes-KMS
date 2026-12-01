@@ -388,7 +388,7 @@ jobs:
     container: fedora:44
     steps:
       - name: Install RPM packaging tools
-        run: dnf install -y rpm-build make git gcc
+        run: dnf install -y rpm-build make git gcc libdrm-devel mesa-libgbm-devel pkgconf-pkg-config
 
       - uses: actions/checkout@v4
         with:
@@ -404,13 +404,15 @@ jobs:
           git archive --format=tar --prefix=Hermes-KMS/ HEAD | \
             gzip -n > "$GITHUB_WORKSPACE/.rpmbuild/SOURCES/Hermes-KMS-0.4.1.tar.gz"
 
-      - name: Build both Fedora RPM packages
+      - name: Build the Fedora RPM packages
         shell: bash
         run: |
           set -euo pipefail
-          rpmbuild -bb \
-            --define "_topdir $GITHUB_WORKSPACE/.rpmbuild" \
-            packaging/rpm/hermes-kms.spec
+          for spec in packaging/rpm/hermes-kms.spec packaging/rpm/hermes-kms-compositor.spec; do
+            rpmbuild -bb \
+              --define "_topdir $GITHUB_WORKSPACE/.rpmbuild" \
+              "$spec"
+          done
           mkdir -p native-assets
           find .rpmbuild/RPMS -type f -name '*.rpm' -exec cp {} native-assets/ \;
 
@@ -421,8 +423,10 @@ jobs:
           shopt -s nullglob
           core=(native-assets/hermes-kms-dkms-*.noarch.rpm)
           broker=(native-assets/hermes-kms-seatd-*.noarch.rpm)
+          compositor=(native-assets/hermes-kms-compositor-*.x86_64.rpm)
           test "${#core[@]}" -eq 1
           test "${#broker[@]}" -eq 1
+          test "${#compositor[@]}" -eq 1
           rpm -qpl "${core[0]}" | grep -Fqx \
             '/usr/src/hermes-kms-0.4.1/dkms.conf'
           rpm -qpl "${core[0]}" | grep -Fqx \
@@ -436,6 +440,10 @@ jobs:
           rpm -qp --requires "${core[0]}" | grep -q '^dkms'
           rpm -qp --requires "${broker[0]}" | grep -q '^hermes-kms-dkms'
           rpm -qp --scripts "${core[0]}" | grep -q 'dkms add'
+          rpm -qpl "${compositor[0]}" | grep -Fqx '/usr/lib/hermes-kms/libhermes-kms-gpu-pair.so'
+          rpm -qpl "${compositor[0]}" | grep -Fqx '/usr/lib/hermes-kms/hermes-kms-kwin'
+          rpm -qp --requires "${compositor[0]}" | grep -q '^hermes-kms-dkms'
+          rpm -qp --requires "${compositor[0]}" | grep -q '^libdrm.so.2'
           cd native-assets
           sha256sum -- *.rpm > RPM_SHA256SUMS
           sha256sum --check RPM_SHA256SUMS
