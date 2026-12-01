@@ -295,6 +295,38 @@ uninstall-uapi:
 	-rmdir '$(DESTDIR)$(HERMES_INCLUDE_DIR)'
 	-rmdir '$(DESTDIR)$(HERMES_LICENSE_DIR)'
 
+# Compositor preload that pairs Hermes-KMS cards with the real GPU so the
+# compositor renders on the GPU and hands buffers to the card by dma-buf,
+# instead of a per-frame CPU copy. Needs libdrm and gbm headers only.
+GPU_PAIR_CFLAGS := $(shell pkg-config --cflags libdrm gbm 2>/dev/null)
+GPU_PAIR_LIBS := $(shell pkg-config --libs libdrm 2>/dev/null)
+
+.PHONY: gpu-pair check-gpu-pair check-kwin-helper install-compositor
+gpu-pair: tools/hermes-kms-gpu-pair/libhermes-kms-gpu-pair.so
+
+tools/hermes-kms-gpu-pair/libhermes-kms-gpu-pair.so: tools/hermes-kms-gpu-pair/hermes_kms_gpu_pair.c
+	@test -n "$(GPU_PAIR_CFLAGS)$(GPU_PAIR_LIBS)" || { printf 'missing libdrm/gbm pkg-config metadata\n' >&2; exit 1; }
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $(GPU_PAIR_CFLAGS) $(LDFLAGS) -o $@ $< -ldl $(GPU_PAIR_LIBS)
+
+check-gpu-pair: tools/hermes-kms-gpu-pair/libhermes-kms-gpu-pair.so
+	$(CC) $(CFLAGS) $(GPU_PAIR_CFLAGS) -o tools/hermes-kms-gpu-pair/test_gpu_pair \
+		tools/hermes-kms-gpu-pair/test_gpu_pair.c tools/hermes-kms-gpu-pair/libhermes-kms-gpu-pair.so \
+		-Wl,-rpath,'$$ORIGIN' $(GPU_PAIR_LIBS)
+	tools/hermes-kms-gpu-pair/test_gpu_pair
+
+# hermes-kms-kwin runs stock KWin on a Hermes-KMS card with the preload above
+# (see docs/compositors.md). Its test uses stand-in devices and a stand-in KWin.
+check-kwin-helper: tools/hermes-kms-gpu-pair/libhermes-kms-gpu-pair.so
+	HERMES_KMS_KWIN_TEST_PRELOAD=tools/hermes-kms-gpu-pair/libhermes-kms-gpu-pair.so \
+		sh tools/hermes-kms-kwin/test-hermes-kms-kwin.sh
+
+# The compositor support files, at the paths hermes-kms-kwin and its callers expect.
+install-compositor: tools/hermes-kms-gpu-pair/libhermes-kms-gpu-pair.so
+	install -Dm0755 tools/hermes-kms-gpu-pair/libhermes-kms-gpu-pair.so \
+		'$(DESTDIR)/usr/lib/hermes-kms/libhermes-kms-gpu-pair.so'
+	install -Dm0755 tools/hermes-kms-kwin/hermes-kms-kwin \
+		'$(DESTDIR)/usr/lib/hermes-kms/hermes-kms-kwin'
+
 tools: tools/hermes-kmsctl/hermes-kmsctl tools/hermes-kms-import-check/hermes-kms-import-check \
 	tools/hermes-egl-import-check/hermes-egl-import-check tools/hermes-egl-import-check/pitch-detect \
 	tools/hermes-sysmem-import-check/hermes-sysmem-import-check \
@@ -420,6 +452,7 @@ uninstall-dev-udev:
 clean-tools:
 	$(RM) tests/hdr-capture
 	$(RM) tools/hermes-kmsctl/hermes-kmsctl
+	$(RM) tools/hermes-kms-gpu-pair/libhermes-kms-gpu-pair.so tools/hermes-kms-gpu-pair/test_gpu_pair
 	$(RM) tools/hermes-kms-import-check/hermes-kms-import-check
 	$(RM) tools/hermes-egl-import-check/hermes-egl-import-check
 	$(RM) tools/hermes-egl-import-check/pitch-detect

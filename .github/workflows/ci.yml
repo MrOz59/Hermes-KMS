@@ -58,6 +58,7 @@ jobs:
           bash -n "${shell_files[@]}"
           bash -n PKGBUILD
           dash -n scripts/hermes-kms-setup
+          dash -n tools/hermes-kms-kwin/hermes-kms-kwin
           xmllint --noout packaging/polkit/io.github.mroz59.hermes-kms.policy
           udevadm verify udev/72-hermes-kms-session-seats.rules
           udevadm verify udev/72-hermes-kms-render-access.rules
@@ -124,7 +125,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: Install packaging dependencies
-        run: pacman -Syu --noconfirm --needed git
+        run: pacman -Syu --noconfirm --needed git libdrm mesa
 
       - uses: actions/checkout@v4
         with:
@@ -156,7 +157,7 @@ jobs:
           useradd --create-home builder
           chown -R builder:builder "$build_dir"
 
-      - name: Build both split packages without root
+      - name: Build the split packages without root
         shell: bash
         run: |
           # Runtime dependencies are checked in the package metadata below;
@@ -171,8 +172,10 @@ jobs:
           shopt -s nullglob
           core=(release-assets/hermes-kms-dkms-git-*.pkg.tar.zst)
           broker=(release-assets/hermes-kms-seatd-git-*.pkg.tar.zst)
+          compositor=(release-assets/hermes-kms-compositor-git-[0-9]*.pkg.tar.zst)
           test "${#core[@]}" -eq 1
           test "${#broker[@]}" -eq 1
+          test "${#compositor[@]}" -eq 1
           core_dir=$(mktemp -d)
           broker_dir=$(mktemp -d)
           bsdtar -xf "${core[0]}" -C "$core_dir"
@@ -196,6 +199,14 @@ jobs:
           cmp hermes-kms.install "$broker_dir/.INSTALL"
           grep -Fqx 'depend = hermes-kms-dkms-git' "$broker_dir/.PKGINFO"
           grep -Fq 'SEATD_VTBOUND=0' "$broker_dir/usr/lib/systemd/system/hermes-kms-seatd@.service"
+          compositor_dir=$(mktemp -d)
+          bsdtar -xf "${compositor[0]}" -C "$compositor_dir"
+          grep -Fqx "pkgver = $package_version" "$compositor_dir/.PKGINFO"
+          grep -Fqx 'arch = x86_64' "$compositor_dir/.PKGINFO"
+          grep -Fqx 'depend = hermes-kms-dkms-git' "$compositor_dir/.PKGINFO"
+          test -f "$compositor_dir/usr/lib/hermes-kms/libhermes-kms-gpu-pair.so"
+          test -x "$compositor_dir/usr/lib/hermes-kms/hermes-kms-kwin"
+          test ! -e "$compositor_dir/usr/src"
           cd release-assets
           sha256sum -- * > SHA256SUMS
           sha256sum --check SHA256SUMS
@@ -310,14 +321,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            build-essential debhelper dh-dkms dkms fakeroot
+            build-essential debhelper dh-dkms dkms fakeroot \
+            libdrm-dev libgbm-dev pkgconf
 
-      - name: Build the two native Ubuntu/Debian packages
+      - name: Build the native Ubuntu/Debian packages
         run: |
           bash scripts/check-release-version.sh
           dpkg-buildpackage -b -us -uc
           mkdir -p native-assets
-          cp ../hermes-kms-dkms_*.deb ../hermes-kms-seatd_*.deb native-assets/
+          cp ../hermes-kms-dkms_*.deb ../hermes-kms-seatd_*.deb ../hermes-kms-compositor_*.deb native-assets/
 
       - name: Validate Debian package contents and maintainer hooks
         shell: bash
@@ -326,8 +338,10 @@ jobs:
           shopt -s nullglob
           core=(native-assets/hermes-kms-dkms_*.deb)
           broker=(native-assets/hermes-kms-seatd_*.deb)
+          compositor=(native-assets/hermes-kms-compositor_[0-9]*.deb)
           test "${#core[@]}" -eq 1
           test "${#broker[@]}" -eq 1
+          test "${#compositor[@]}" -eq 1
           version=$(bash scripts/check-release-version.sh)
           core_dir=$(mktemp -d)
           broker_dir=$(mktemp -d)
@@ -348,6 +362,13 @@ jobs:
           test ! -e "$broker_dir/usr/src"
           dpkg-deb -f "${core[0]}" Depends | grep -q 'dkms'
           dpkg-deb -f "${broker[0]}" Depends | grep -q 'hermes-kms-dkms'
+          compositor_dir=$(mktemp -d)
+          dpkg-deb -x "${compositor[0]}" "$compositor_dir"
+          test -f "$compositor_dir/usr/lib/hermes-kms/libhermes-kms-gpu-pair.so"
+          test -x "$compositor_dir/usr/lib/hermes-kms/hermes-kms-kwin"
+          test ! -e "$compositor_dir/usr/src"
+          dpkg-deb -f "${compositor[0]}" Depends | grep -q 'hermes-kms-dkms'
+          dpkg-deb -f "${compositor[0]}" Depends | grep -q 'libdrm2'
           control_dir=$(mktemp -d)
           dpkg-deb -e "${core[0]}" "$control_dir"
           grep -q 'dkms' "$control_dir/postinst"
@@ -367,7 +388,7 @@ jobs:
     container: fedora:44
     steps:
       - name: Install RPM packaging tools
-        run: dnf install -y rpm-build make git gcc
+        run: dnf install -y rpm-build make git gcc libdrm-devel mesa-libgbm-devel pkgconf-pkg-config
 
       - uses: actions/checkout@v4
         with:
@@ -383,13 +404,15 @@ jobs:
           git archive --format=tar --prefix=Hermes-KMS/ HEAD | \
             gzip -n > "$GITHUB_WORKSPACE/.rpmbuild/SOURCES/Hermes-KMS-0.4.1.tar.gz"
 
-      - name: Build both Fedora RPM packages
+      - name: Build the Fedora RPM packages
         shell: bash
         run: |
           set -euo pipefail
-          rpmbuild -bb \
-            --define "_topdir $GITHUB_WORKSPACE/.rpmbuild" \
-            packaging/rpm/hermes-kms.spec
+          for spec in packaging/rpm/hermes-kms.spec packaging/rpm/hermes-kms-compositor.spec; do
+            rpmbuild -bb \
+              --define "_topdir $GITHUB_WORKSPACE/.rpmbuild" \
+              "$spec"
+          done
           mkdir -p native-assets
           find .rpmbuild/RPMS -type f -name '*.rpm' -exec cp {} native-assets/ \;
 
@@ -400,8 +423,10 @@ jobs:
           shopt -s nullglob
           core=(native-assets/hermes-kms-dkms-*.noarch.rpm)
           broker=(native-assets/hermes-kms-seatd-*.noarch.rpm)
+          compositor=(native-assets/hermes-kms-compositor-[0-9]*.x86_64.rpm)
           test "${#core[@]}" -eq 1
           test "${#broker[@]}" -eq 1
+          test "${#compositor[@]}" -eq 1
           rpm -qpl "${core[0]}" | grep -Fqx \
             '/usr/src/hermes-kms-0.4.1/dkms.conf'
           rpm -qpl "${core[0]}" | grep -Fqx \
@@ -415,6 +440,10 @@ jobs:
           rpm -qp --requires "${core[0]}" | grep -q '^dkms'
           rpm -qp --requires "${broker[0]}" | grep -q '^hermes-kms-dkms'
           rpm -qp --scripts "${core[0]}" | grep -q 'dkms add'
+          rpm -qpl "${compositor[0]}" | grep -Fqx '/usr/lib/hermes-kms/libhermes-kms-gpu-pair.so'
+          rpm -qpl "${compositor[0]}" | grep -Fqx '/usr/lib/hermes-kms/hermes-kms-kwin'
+          rpm -qp --requires "${compositor[0]}" | grep -q '^hermes-kms-dkms'
+          rpm -qp --requires "${compositor[0]}" | grep -q '^libdrm.so.2'
           cd native-assets
           sha256sum -- *.rpm > RPM_SHA256SUMS
           sha256sum --check RPM_SHA256SUMS
