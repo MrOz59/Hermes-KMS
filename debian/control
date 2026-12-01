@@ -2,7 +2,7 @@ Source: hermes-kms
 Section: kernel
 Priority: optional
 Maintainer: MrOz59 <74338254+MrOz59@users.noreply.github.com>
-Build-Depends: debhelper-compat (= 13), dh-dkms
+Build-Depends: debhelper-compat (= 13), dh-dkms, libdrm-dev, libgbm-dev, pkgconf
 Standards-Version: 4.6.2
 Homepage: https://github.com/MrOz59/Hermes-KMS
 Rules-Requires-Root: no
@@ -26,3 +26,13 @@ Description: Optional private seat broker for Hermes-KMS isolated sessions
  Creates private seatd instances for isolated DRM/KMS sessions. This package
  depends on the matching Hermes-KMS DKMS source package and is not needed
  for ordinary single-display capture.
+
+Package: hermes-kms-compositor
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, hermes-kms-dkms (= ${binary:Version})
+Suggests: kwin-wayland
+Description: KWin support for Hermes-KMS virtual displays
+ A preload library that pairs Hermes-KMS cards with the real GPU inside KWin,
+ so KWin renders on the GPU and scans out on the card without a per-frame CPU
+ copy, 10-bit and HDR included, plus hermes-kms-kwin, which starts stock KWin
+ on a Hermes-KMS card with it. Not needed for Gamescope.

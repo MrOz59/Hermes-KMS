@@ -6,7 +6,7 @@
 # This is a -git PKGBUILD: it builds from the latest commit on the default
 # branch. Once tagged releases exist, a versioned PKGBUILD can pin a tag.
 
-pkgname=(hermes-kms-dkms-git hermes-kms-seatd-git)
+pkgname=(hermes-kms-dkms-git hermes-kms-seatd-git hermes-kms-compositor-git)
 pkgbase=hermes-kms-git
 _pkgbase=hermes-kms
 pkgver=0.4.1
@@ -15,7 +15,7 @@ pkgdesc="Hermes-KMS zero-copy virtual display DRM/KMS driver (DKMS)"
 arch=('any')
 url="https://github.com/MrOz59/Hermes-KMS"
 license=('GPL2' 'MIT')
-makedepends=('git')
+makedepends=('git' 'libdrm' 'mesa' 'pkgconf')
 source=("git+https://github.com/MrOz59/Hermes-KMS.git")
 sha256sums=('SKIP')
 
@@ -31,6 +31,17 @@ pkgver() {
   printf '%s.r%s.g%s' "$_ver" \
     "$(git rev-list --count HEAD)" \
     "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cd "$srcdir/Hermes-KMS"
+  # Only the compositor package has compiled userspace; the module is built by DKMS.
+  make gpu-pair
+}
+
+check() {
+  cd "$srcdir/Hermes-KMS"
+  make check-gpu-pair check-kwin-helper
 }
 
 package_hermes-kms-dkms-git() {
@@ -66,4 +77,14 @@ package_hermes-kms-seatd-git() {
   optdepends=('polkit: authorize hermes-kms-setup through pkexec')
   install="${_pkgbase}.install"
   make DESTDIR="$pkgdir" install-broker-configs
+}
+
+package_hermes-kms-compositor-git() {
+  cd "$srcdir/Hermes-KMS"
+
+  pkgdesc="KWin support for Hermes-KMS virtual displays: GPU rendering, 10-bit and HDR without a CPU copy"
+  arch=('x86_64')
+  depends=('hermes-kms-dkms-git' 'libdrm' 'mesa')
+  optdepends=('kwin: hermes-kms-kwin starts it on a Hermes-KMS card')
+  make DESTDIR="$pkgdir" install-compositor
 }

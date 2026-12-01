@@ -1,19 +1,31 @@
 #!/usr/bin/make -f
-# debhelper builds two architecture-independent packages. The DKMS integration
-# owns module registration/build/removal; never modprobe a live graphics driver
-# from a package maintainer script.
+# debhelper builds two architecture-independent packages (DKMS source, seat
+# broker) and one architecture-dependent one (compositor support). The DKMS
+# integration owns module registration/build/removal; never modprobe a live
+# graphics driver from a package maintainer script.
 export DH_VERBOSE=1
 
 %:
 	dh $@ --with dkms
 
-override_dh_auto_build:
+override_dh_auto_build-indep:
 	:
 
-override_dh_auto_test:
+override_dh_auto_build-arch:
+	$(MAKE) gpu-pair
+
+override_dh_auto_test-indep:
 	:
 
-override_dh_auto_install:
+override_dh_auto_test-arch:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	$(MAKE) check-gpu-pair check-kwin-helper
+endif
+
+override_dh_auto_install-arch:
+	$(MAKE) DESTDIR="$(CURDIR)/debian/hermes-kms-compositor" install-compositor
+
+override_dh_auto_install-indep:
 	set -eu; \
 	version="$$(bash scripts/check-release-version.sh)"; \
 	core="$(CURDIR)/debian/hermes-kms-dkms"; \
