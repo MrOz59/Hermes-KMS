@@ -43,6 +43,13 @@ subject to change between minor releases.
 
 ### Fixed
 
+- ACQUIRE_FRAME, ACQUIRE_FRAME2 and ACQUIRE_CURSOR install the descriptors
+  they return only once the whole call has succeeded. They installed each
+  DMA-BUF and sync_file at once and closed them by number when a later step
+  failed, which could close a file another thread of the caller had opened
+  under that number in between. Descriptors are now reserved as they are
+  exported, then installed together or given back.
+
 - The module builds on Linux 7.4. That release removed `.reset` from
   `struct drm_crtc_funcs` and `struct drm_plane_funcs` in favour of the
   `atomic_create_state` callback added in 7.3, and `drm_mode_config_reset()`

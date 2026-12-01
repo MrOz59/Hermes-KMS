@@ -2596,6 +2596,67 @@ static int hermes_kms_ioctl_wait_update(struct drm_device *drm, void *data,
 	return 0;
 }
 
+/*
+ * The descriptors one acquire hands back: up to four plane DMA-BUFs and a
+ * sync_file. Each is reserved as it is exported and installed only once the
+ * whole call has succeeded. Installing at once and closing on a later failure
+ * would close by number, which another thread of the caller may by then have
+ * reused for a file of its own.
+ */
+#define HERMES_KMS_FD_BATCH_MAX 5
+
+struct hermes_kms_fd_batch {
+	struct file *file[HERMES_KMS_FD_BATCH_MAX];
+	int fd[HERMES_KMS_FD_BATCH_MAX];
+	unsigned int count;
+};
+
+/*
+ * Reserve a descriptor for @file and return its number. Takes over the
+ * caller's reference to @file whether it succeeds or not.
+ */
+static int hermes_kms_fd_batch_add(struct hermes_kms_fd_batch *batch,
+				   struct file *file)
+{
+	int fd;
+
+	if (WARN_ON_ONCE(batch->count >= HERMES_KMS_FD_BATCH_MAX)) {
+		fput(file);
+		return -EINVAL;
+	}
+	fd = get_unused_fd_flags(O_CLOEXEC);
+	if (fd < 0) {
+		fput(file);
+		return fd;
+	}
+	batch->file[batch->count] = file;
+	batch->fd[batch->count] = fd;
+	batch->count++;
+	return fd;
+}
+
+/* Install every reserved descriptor. Nothing can fail from here on. */
+static void hermes_kms_fd_batch_commit(struct hermes_kms_fd_batch *batch)
+{
+	unsigned int i;
+
+	for (i = 0; i < batch->count; i++)
+		fd_install(batch->fd[i], batch->file[i]);
+	batch->count = 0;
+}
+
+/* Give back every reserved descriptor and drop its file. */
+static void hermes_kms_fd_batch_abort(struct hermes_kms_fd_batch *batch)
+{
+	unsigned int i;
+
+	for (i = 0; i < batch->count; i++) {
+		put_unused_fd(batch->fd[i]);
+		fput(batch->file[i]);
+	}
+	batch->count = 0;
+}
+
 static void hermes_kms_init_invalid_frame_fds(struct drm_hermes_kms_acquire_frame *frame)
 {
 	unsigned int i;
@@ -2691,7 +2752,8 @@ static int hermes_kms_export_frame_dmabufs(struct hermes_kms_output *output,
 					   u64 framebuffer_generation,
 					   u64 authorization_generation,
 					   u64 frame_sequence,
-					   struct drm_hermes_kms_acquire_frame *frame)
+					   struct drm_hermes_kms_acquire_frame *frame,
+					   struct hermes_kms_fd_batch *batch)
 {
 	unsigned int i;
 	int ret = 0;
@@ -2726,10 +2788,9 @@ static int hermes_kms_export_frame_dmabufs(struct hermes_kms_output *output,
 			break;
 		}
 
-		fd = dma_buf_fd(dmabuf, O_CLOEXEC);
+		/* The batch owns the dma_buf reference from here on. */
+		fd = hermes_kms_fd_batch_add(batch, dmabuf->file);
 		if (fd < 0) {
-			/* dma_buf_fd does not consume the ref on failure. */
-			dma_buf_put(dmabuf);
 			ret = fd;
 			break;
 		}
@@ -2785,7 +2846,8 @@ static int hermes_kms_export_sync_file(struct hermes_kms_output *output,
 				       bool cursor_buffer,
 				       u64 sequence,
 				       u64 image_sequence,
-				       u64 timestamp_ns, int *sync_file_fd)
+				       u64 timestamp_ns, int *sync_file_fd,
+				       struct hermes_kms_fd_batch *batch)
 {
 	struct dma_fence *fence;
 	struct sync_file *sync_file;
@@ -2835,14 +2897,11 @@ static int hermes_kms_export_sync_file(struct hermes_kms_output *output,
 		goto out_unlock;
 	}
 
-	fd = get_unused_fd_flags(O_CLOEXEC);
+	fd = hermes_kms_fd_batch_add(batch, sync_file->file);
 	if (fd < 0) {
-		fput(sync_file->file);
 		ret = fd;
 		goto out_unlock;
 	}
-
-	fd_install(fd, sync_file->file);
 	*sync_file_fd = fd;
 
 out_unlock:
@@ -2897,9 +2956,10 @@ static bool hermes_kms_buffer_shared_with_other_session(
 	return shared;
 }
 
-static int hermes_kms_acquire_frame(struct drm_device *drm, void *data,
-				  struct drm_file *file,
-				  struct drm_hermes_kms_frame_color *color)
+static int hermes_kms_acquire_frame_core(struct drm_device *drm, void *data,
+				       struct drm_file *file,
+				       struct drm_hermes_kms_frame_color *color,
+				       struct hermes_kms_fd_batch *batch)
 {
 	struct hermes_kms_device *hdev = to_hermes_kms(drm);
 	struct hermes_kms_file *context;
@@ -3025,12 +3085,11 @@ static int hermes_kms_acquire_frame(struct drm_device *drm, void *data,
 						     framebuffer_generation,
 						     authorization_generation,
 						     sequence,
-						     frame);
+						     frame, batch);
 		mutex_lock(&output->state_lock);
 		if (ret) {
 			output->dmabuf_export_fail_count++;
 			mutex_unlock(&output->state_lock);
-			hermes_kms_close_frame_fds(frame);
 		} else {
 			output->dmabuf_export_count++;
 			output->last_dmabuf_export_ns = ktime_get_ns();
@@ -3047,12 +3106,11 @@ static int hermes_kms_acquire_frame(struct drm_device *drm, void *data,
 			output, fb, framebuffer_generation,
 			authorization_generation, false, sequence, 0,
 			frame->timestamp_ns,
-			&frame->sync_file_fd);
+			&frame->sync_file_fd, batch);
 		mutex_lock(&output->state_lock);
 		if (ret) {
 			output->sync_file_export_fail_count++;
 			mutex_unlock(&output->state_lock);
-			hermes_kms_close_frame_fds(frame);
 		} else {
 			output->sync_file_export_count++;
 			output->last_sync_file_export_ns = ktime_get_ns();
@@ -3069,6 +3127,27 @@ static int hermes_kms_acquire_frame(struct drm_device *drm, void *data,
 out_put_fb:
 	drm_framebuffer_put(fb);
 	mutex_unlock(&context->lock);
+	return ret;
+}
+
+/* Install the frame's descriptors only if the whole acquire succeeded. */
+static int hermes_kms_acquire_frame(struct drm_device *drm, void *data,
+				  struct drm_file *file,
+				  struct drm_hermes_kms_frame_color *color)
+{
+	struct drm_hermes_kms_acquire_frame *frame = data;
+	struct hermes_kms_fd_batch batch = { };
+	int ret;
+
+	ret = hermes_kms_acquire_frame_core(drm, data, file, color, &batch);
+	if (ret) {
+		hermes_kms_fd_batch_abort(&batch);
+		hermes_kms_init_invalid_frame_fds(frame);
+		frame->flags &= ~(HERMES_KMS_FRAME_DMABUF_VALID |
+				  HERMES_KMS_FRAME_SYNC_FILE_VALID);
+	} else {
+		hermes_kms_fd_batch_commit(&batch);
+	}
 	return ret;
 }
 
@@ -3099,28 +3178,12 @@ static void hermes_kms_init_invalid_cursor_fds(
 	cursor->sync_file_fd = -1;
 }
 
-static void hermes_kms_close_cursor_fds(
-	struct drm_hermes_kms_acquire_cursor *cursor)
-{
-	unsigned int i;
-
-	for (i = 0; i < ARRAY_SIZE(cursor->dma_buf_fd); i++) {
-		if (cursor->dma_buf_fd[i] >= 0) {
-			close_fd(cursor->dma_buf_fd[i]);
-			cursor->dma_buf_fd[i] = -1;
-		}
-	}
-	if (cursor->sync_file_fd >= 0) {
-		close_fd(cursor->sync_file_fd);
-		cursor->sync_file_fd = -1;
-	}
-}
-
 static int hermes_kms_export_cursor_dmabufs(
 	struct hermes_kms_output *output, struct drm_framebuffer *fb,
 	u64 cursor_generation, u64 authorization_generation,
 	u64 cursor_sequence, u64 cursor_image_sequence,
-	struct drm_hermes_kms_acquire_cursor *cursor)
+	struct drm_hermes_kms_acquire_cursor *cursor,
+	struct hermes_kms_fd_batch *batch)
 {
 	unsigned int i;
 	int ret = 0;
@@ -3150,9 +3213,9 @@ static int hermes_kms_export_cursor_dmabufs(
 			ret = PTR_ERR(dmabuf);
 			break;
 		}
-		fd = dma_buf_fd(dmabuf, O_CLOEXEC);
+		/* The batch owns the dma_buf reference from here on. */
+		fd = hermes_kms_fd_batch_add(batch, dmabuf->file);
 		if (fd < 0) {
-			dma_buf_put(dmabuf);
 			ret = fd;
 			break;
 		}
@@ -3166,8 +3229,9 @@ static int hermes_kms_export_cursor_dmabufs(
 	return ret;
 }
 
-static int hermes_kms_ioctl_acquire_cursor(struct drm_device *drm, void *data,
-					   struct drm_file *file)
+static int hermes_kms_acquire_cursor_core(struct drm_device *drm, void *data,
+					  struct drm_file *file,
+					  struct hermes_kms_fd_batch *batch)
 {
 	struct hermes_kms_device *hdev = to_hermes_kms(drm);
 	struct hermes_kms_file *context;
@@ -3245,12 +3309,11 @@ static int hermes_kms_ioctl_acquire_cursor(struct drm_device *drm, void *data,
 		ret = hermes_kms_export_cursor_dmabufs(
 			output, fb, cursor_generation, authorization_generation,
 			cursor->sequence, cursor->image_sequence,
-			cursor);
+			cursor, batch);
 		mutex_lock(&output->state_lock);
 		if (ret) {
 			output->dmabuf_export_fail_count++;
 			mutex_unlock(&output->state_lock);
-			hermes_kms_close_cursor_fds(cursor);
 			goto out_put_fb;
 		}
 		output->dmabuf_export_count++;
@@ -3261,12 +3324,11 @@ static int hermes_kms_ioctl_acquire_cursor(struct drm_device *drm, void *data,
 		ret = hermes_kms_export_sync_file(
 			output, fb, cursor_generation, authorization_generation,
 			true, cursor->sequence, cursor->image_sequence,
-			cursor->timestamp_ns, &cursor->sync_file_fd);
+			cursor->timestamp_ns, &cursor->sync_file_fd, batch);
 		mutex_lock(&output->state_lock);
 		if (ret) {
 			output->sync_file_export_fail_count++;
 			mutex_unlock(&output->state_lock);
-			hermes_kms_close_cursor_fds(cursor);
 			goto out_put_fb;
 		}
 		output->sync_file_export_count++;
@@ -3279,6 +3341,26 @@ out_put_fb:
 	drm_framebuffer_put(fb);
 out_unlock_context:
 	mutex_unlock(&context->lock);
+	return ret;
+}
+
+/* Install the cursor's descriptors only if the whole acquire succeeded. */
+static int hermes_kms_ioctl_acquire_cursor(struct drm_device *drm, void *data,
+					   struct drm_file *file)
+{
+	struct drm_hermes_kms_acquire_cursor *cursor = data;
+	struct hermes_kms_fd_batch batch = { };
+	int ret;
+
+	ret = hermes_kms_acquire_cursor_core(drm, data, file, &batch);
+	if (ret) {
+		hermes_kms_fd_batch_abort(&batch);
+		hermes_kms_init_invalid_cursor_fds(cursor);
+		cursor->flags &= ~(HERMES_KMS_CURSOR_DMABUF_VALID |
+				   HERMES_KMS_CURSOR_SYNC_FILE_VALID);
+	} else {
+		hermes_kms_fd_batch_commit(&batch);
+	}
 	return ret;
 }
 
