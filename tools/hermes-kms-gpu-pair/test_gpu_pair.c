@@ -4,9 +4,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <unistd.h>
 #include <xf86drm.h>
 
 int hermes_kms_gpu_pair_rewrite(drmDevicePtr *devs, int count);
+int hermes_kms_gpu_pair_missing(drmDevicePtr *devs, int count);
+int hermes_kms_gpu_pair_unfold(drmDevicePtr *devs, int count, int max);
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -70,6 +74,62 @@ int main(void)
 	drmDevicePtr list3[] = { &hermes3, &other };
 	CHECK(hermes_kms_gpu_pair_rewrite(list3, 2) == 0);
 	CHECK(hermes_kms_gpu_pair_rewrite(NULL, 0) == 0);
+
+	/* Folding: libdrm returned one entry for card2 (card3 folded into it).
+	 * Needs real device nodes, so it runs only where mknod is allowed (root). */
+	{
+		char dev[300], sys[620], cmd[1400];
+		int can_mknod;
+
+		snprintf(dev, sizeof(dev), "%s/dri", root);
+		snprintf(cmd, sizeof(cmd), "mkdir -p %s && mkdir -p %s/dev/char/226:2/device/drm/renderD130 "
+			 "%s/dev/char/226:3/device/drm/renderD131 && echo host > %s/dev/char/226:2/device/hermes_kms_role "
+			 "&& echo session > %s/dev/char/226:3/device/hermes_kms_role", dev, root, root, root, root);
+		if (system(cmd) != 0)
+			return 2;
+		snprintf(sys, sizeof(sys), "%s/card2", dev);
+		can_mknod = mknod(sys, S_IFCHR | 0600, makedev(226, 2)) == 0;
+		if (!can_mknod) {
+			puts("hermes-kms-gpu-pair: folding test skipped (mknod not permitted)");
+		} else {
+			char p3[620], r128[620], r130[620], r131[620];
+
+			snprintf(p3, sizeof(p3), "%s/card3", dev);
+			snprintf(r128, sizeof(r128), "%s/renderD128", dev);
+			snprintf(r130, sizeof(r130), "%s/renderD130", dev);
+			snprintf(r131, sizeof(r131), "%s/renderD131", dev);
+			if (mknod(p3, S_IFCHR | 0600, makedev(226, 3)) || mknod(r128, S_IFCHR | 0600, makedev(226, 128)) ||
+			    mknod(r130, S_IFCHR | 0600, makedev(226, 130)) || mknod(r131, S_IFCHR | 0600, makedev(226, 131)))
+				return 2;
+			setenv("HERMES_KMS_PAIR_DEVDIR", dev, 1);
+
+			char *fold_nodes[DRM_NODE_MAX] = { 0 };
+			char *g_nodes[DRM_NODE_MAX] = { 0 };
+			fold_nodes[DRM_NODE_PRIMARY] = sys;
+			fold_nodes[DRM_NODE_RENDER] = r130;
+			g_nodes[DRM_NODE_RENDER] = r128;
+			drmDevice folded = { .nodes = fold_nodes, .bustype = DRM_BUS_PLATFORM,
+					     .available_nodes = (1 << DRM_NODE_PRIMARY) | (1 << DRM_NODE_RENDER) };
+			drmDevice g = { .nodes = g_nodes, .available_nodes = 1 << DRM_NODE_RENDER, .bustype = DRM_BUS_PCI };
+			g.businfo.pci = &gpu_bus;
+			g.deviceinfo.pci = &gpu_info;
+			drmDevicePtr fl[4] = { &folded, &g, NULL, NULL };
+
+			CHECK(hermes_kms_gpu_pair_missing(fl, 2) == 1);
+			CHECK(hermes_kms_gpu_pair_rewrite(fl, 2) == 1);
+			CHECK(hermes_kms_gpu_pair_unfold(fl, 2, 2) == 0); /* no room */
+			CHECK(hermes_kms_gpu_pair_unfold(fl, 2, 4) == 1);
+			CHECK(fl[2] && strcmp(fl[2]->nodes[DRM_NODE_PRIMARY], p3) == 0);
+			CHECK(fl[2] && strcmp(fl[2]->nodes[DRM_NODE_RENDER], r131) == 0);
+			CHECK(fl[2] && fl[2]->bustype == DRM_BUS_PCI && drmDevicesEqual(fl[2], &g) == 1);
+			CHECK(fl[2] && fl[2]->businfo.pci != &gpu_bus); /* copied, not borrowed */
+			CHECK(hermes_kms_gpu_pair_missing(fl, 3) == 0);
+			CHECK(hermes_kms_gpu_pair_unfold(fl, 3, 4) == 0); /* nothing left to add */
+			drmFreeDevice(&fl[2]);
+			CHECK(fl[2] == NULL);
+			unsetenv("HERMES_KMS_PAIR_DEVDIR");
+		}
+	}
 
 	snprintf(path, sizeof(path), "rm -rf %s", root);
 	if (system(path) != 0)

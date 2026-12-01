@@ -36,8 +36,16 @@
  *                                           this (default "libkwin"; "*" = any)
  *  HERMES_KMS_PAIR_DEBUG=1                  log decisions to stderr
  *  HERMES_KMS_PAIR_SYSFS=/sys               sysfs root (tests only)
+ *  HERMES_KMS_PAIR_DEVDIR=/dev/dri          DRM device directory (tests only)
+ *
+ * libdrm also folds every Hermes-KMS card into one entry: it tells platform
+ * devices apart by MODALIAS, which is "platform:hermes-kms" for all of them
+ * (drmFoldDuplicatedDevices). For the compositor, the drmGetDevices2() hook
+ * adds back each Hermes-KMS card that folding removed, so every card can be
+ * paired. (The driver-side fix is a unique bus identity per card.)
  */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -189,6 +197,157 @@ int hermes_kms_gpu_pair_rewrite(drmDevicePtr *devs, int count)
 	return rewritten;
 }
 
+/* ---- undoing libdrm's folding of Hermes-KMS cards ------------------------ */
+
+#define HKP_MAX_CARDS 32
+#define HKP_NODE_LEN 64
+
+struct hkp_card {
+	char primary[HKP_NODE_LEN];
+	char render[HKP_NODE_LEN];
+	dev_t rdev;
+};
+
+static const char *hkp_devdir(void)
+{
+	const char *dir = getenv("HERMES_KMS_PAIR_DEVDIR");
+	return dir && *dir ? dir : "/dev/dri";
+}
+
+/* Every Hermes-KMS primary node in the DRM device directory, with its render node. */
+static int hkp_hermes_cards(struct hkp_card *cards, int max)
+{
+	DIR *dir = opendir(hkp_devdir());
+	struct dirent *ent;
+	int count = 0;
+
+	if (!dir)
+		return 0;
+	while ((ent = readdir(dir)) && count < max) {
+		struct hkp_card *c = &cards[count];
+		char path[PATH_MAX];
+		struct stat st;
+		DIR *rdir;
+		struct dirent *rent;
+
+		if (strncmp(ent->d_name, "card", 4) != 0 || !ent->d_name[4] ||
+		    strspn(ent->d_name + 4, "0123456789") != strlen(ent->d_name + 4))
+			continue;
+		if (snprintf(c->primary, sizeof(c->primary), "%s/%s", hkp_devdir(), ent->d_name) >= (int)sizeof(c->primary))
+			continue;
+		if (stat(c->primary, &st) != 0 || !S_ISCHR(st.st_mode) || !hkp_is_hermes_rdev(st.st_rdev))
+			continue;
+		c->rdev = st.st_rdev;
+		c->render[0] = '\0';
+		snprintf(path, sizeof(path), "%s/dev/char/%u:%u/device/drm", hkp_sysfs(),
+			 major(st.st_rdev), minor(st.st_rdev));
+		rdir = opendir(path);
+		while (rdir && (rent = readdir(rdir))) {
+			if (strncmp(rent->d_name, "renderD", 7) == 0) {
+				if (snprintf(c->render, sizeof(c->render), "%s/%s", hkp_devdir(), rent->d_name) >= (int)sizeof(c->render))
+					c->render[0] = '\0';
+				break;
+			}
+		}
+		if (rdir)
+			closedir(rdir);
+		count++;
+	}
+	closedir(dir);
+	return count;
+}
+
+static bool hkp_primary_listed(drmDevicePtr *devs, int count, dev_t rdev)
+{
+	for (int i = 0; i < count; i++) {
+		struct stat st;
+
+		if (devs[i] && (devs[i]->available_nodes & (1 << DRM_NODE_PRIMARY)) &&
+		    stat(devs[i]->nodes[DRM_NODE_PRIMARY], &st) == 0 && st.st_rdev == rdev)
+			return true;
+	}
+	return false;
+}
+
+/*
+ * A drmDevice for one Hermes-KMS card, reported on the GPU's PCI bus. Built
+ * as a single allocation like libdrm's own, so drmFreeDevice() (a plain
+ * free()) releases it. Bus and device info are copied, not borrowed.
+ */
+static drmDevicePtr hkp_make_entry(const struct hkp_card *card, drmDevicePtr gpu)
+{
+	size_t off_nodes = (sizeof(drmDevice) + 15) & ~(size_t)15;
+	size_t off_bus = (off_nodes + DRM_NODE_MAX * sizeof(char *) + 15) & ~(size_t)15;
+	size_t off_info = (off_bus + sizeof(drmPciBusInfo) + 15) & ~(size_t)15;
+	size_t off_names = (off_info + sizeof(drmPciDeviceInfo) + 15) & ~(size_t)15;
+	char *block = calloc(1, off_names + DRM_NODE_MAX * HKP_NODE_LEN);
+	drmDevicePtr dev;
+
+	if (!block)
+		return NULL;
+	dev = (drmDevicePtr)block;
+	dev->nodes = (char **)(block + off_nodes);
+	for (int n = 0; n < DRM_NODE_MAX; n++)
+		dev->nodes[n] = block + off_names + n * HKP_NODE_LEN;
+	snprintf(dev->nodes[DRM_NODE_PRIMARY], HKP_NODE_LEN, "%s", card->primary);
+	dev->available_nodes = 1 << DRM_NODE_PRIMARY;
+	if (card->render[0]) {
+		snprintf(dev->nodes[DRM_NODE_RENDER], HKP_NODE_LEN, "%s", card->render);
+		dev->available_nodes |= 1 << DRM_NODE_RENDER;
+	}
+	dev->bustype = DRM_BUS_PCI;
+	dev->businfo.pci = (drmPciBusInfoPtr)(block + off_bus);
+	dev->deviceinfo.pci = (drmPciDeviceInfoPtr)(block + off_info);
+	*dev->businfo.pci = *gpu->businfo.pci;
+	*dev->deviceinfo.pci = *gpu->deviceinfo.pci;
+	return dev;
+}
+
+/* How many Hermes-KMS cards are missing from a device list. Exposed for tests. */
+int hermes_kms_gpu_pair_missing(drmDevicePtr *devs, int count)
+{
+	struct hkp_card cards[HKP_MAX_CARDS];
+	int ncards = hkp_hermes_cards(cards, HKP_MAX_CARDS), missing = 0;
+
+	if (!hkp_find_gpu(devs, count))
+		return 0;
+	for (int i = 0; i < ncards; i++)
+		missing += !hkp_primary_listed(devs, count, cards[i].rdev);
+	return missing;
+}
+
+/*
+ * Append an entry for each Hermes-KMS card missing from devs[0..count),
+ * within max. Returns how many were added. Exposed for tests.
+ */
+int hermes_kms_gpu_pair_unfold(drmDevicePtr *devs, int count, int max)
+{
+	struct hkp_card cards[HKP_MAX_CARDS];
+	int ncards, added = 0;
+	drmDevicePtr gpu;
+
+	if (!devs || count <= 0)
+		return 0;
+	gpu = hkp_find_gpu(devs, count);
+	if (!gpu)
+		return 0;
+	ncards = hkp_hermes_cards(cards, HKP_MAX_CARDS);
+	for (int i = 0; i < ncards && count + added < max; i++) {
+		drmDevicePtr dev;
+
+		if (hkp_primary_listed(devs, count + added, cards[i].rdev))
+			continue;
+		dev = hkp_make_entry(&cards[i], gpu);
+		if (!dev)
+			break;
+		devs[count + added++] = dev;
+		hkp_log("adding folded card %s (render %s) paired with GPU %s",
+			cards[i].primary, cards[i].render[0] ? cards[i].render : "-",
+			gpu->nodes[DRM_NODE_RENDER]);
+	}
+	return added;
+}
+
 /* Is the code at `addr` in an object whose path matches HERMES_KMS_PAIR_CALLER? */
 static bool hkp_caller_matches(const void *addr)
 {
@@ -219,12 +378,32 @@ int drmGetDevices2(uint32_t flags, drmDevicePtr devices[], int max_devices)
 		errno = ENOSYS;
 		return -ENOSYS;
 	}
-	ret = real(flags, devices, max_devices);
-	/* devices == NULL is the "how many?" query: nothing to rewrite. */
-	if (ret > 0 && devices && hkp_caller_matches(caller)) {
-		int n = ret < max_devices ? ret : max_devices;
+	if (!hkp_caller_matches(caller))
+		return real(flags, devices, max_devices);
 
-		hermes_kms_gpu_pair_rewrite(devices, n);
+	if (!devices) {
+		/* The "how many?" query: count the cards we will add back. */
+		drmDevicePtr tmp[64];
+		int n, missing;
+
+		ret = real(flags, NULL, 0);
+		if (ret <= 0)
+			return ret;
+		n = real(flags, tmp, 64);
+		if (n <= 0)
+			return ret;
+		n = n < 64 ? n : 64;
+		missing = hermes_kms_gpu_pair_missing(tmp, n);
+		drmFreeDevices(tmp, n);
+		return ret + missing;
+	}
+
+	ret = real(flags, devices, max_devices);
+	if (ret > 0 && ret <= max_devices) {
+		hermes_kms_gpu_pair_rewrite(devices, ret);
+		ret += hermes_kms_gpu_pair_unfold(devices, ret, max_devices);
+	} else if (ret > max_devices) {
+		hermes_kms_gpu_pair_rewrite(devices, max_devices);
 	}
 	return ret;
 }
