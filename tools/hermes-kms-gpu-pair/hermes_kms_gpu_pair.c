@@ -37,6 +37,9 @@
  *  HERMES_KMS_PAIR_DEBUG=1                  log decisions to stderr
  *  HERMES_KMS_PAIR_SYSFS=/sys               sysfs root (tests only)
  *  HERMES_KMS_PAIR_DEVDIR=/dev/dri          DRM device directory (tests only)
+ *  HERMES_KMS_PAIR_TRACE=1                  when an atomic commit on a Hermes-KMS
+ *                                           card fails, print its plane, CRTC and
+ *                                           connector properties (first 5 failures)
  *
  * libdrm also folds every Hermes-KMS card into one entry: it tells platform
  * devices apart by MODALIAS, which is "platform:hermes-kms" for all of them
@@ -59,6 +62,8 @@
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <unistd.h>
+#include <sys/ioctl.h>
+#include <inttypes.h>
 
 #include <gbm.h>
 #include <xf86drm.h>
@@ -527,4 +532,88 @@ void gbm_device_destroy(struct gbm_device *gbm)
 		real(gbm);
 	if (render_fd >= 0)
 		close(render_fd);
+}
+
+
+/* ---- tracing failed atomic commits on Hermes-KMS cards -------------------- */
+
+static bool hkp_trace(void)
+{
+	const char *v = getenv("HERMES_KMS_PAIR_TRACE");
+	return v && *v && strcmp(v, "0") != 0;
+}
+
+typedef int (*hkp_drm_ioctl_fn)(int, unsigned long, void *);
+static __thread int hkp_in_trace;
+
+static void hkp_trace_commit(int fd, const struct drm_mode_atomic *a, int err)
+{
+	static int printed;
+	const uint32_t *objs = (const uint32_t *)(uintptr_t)a->objs_ptr;
+	const uint32_t *counts = (const uint32_t *)(uintptr_t)a->count_props_ptr;
+	const uint32_t *props = (const uint32_t *)(uintptr_t)a->props_ptr;
+	const uint64_t *values = (const uint64_t *)(uintptr_t)a->prop_values_ptr;
+	size_t k = 0;
+
+	if (printed >= 5 || !objs || !counts || !props || !values)
+		return;
+	printed++;
+	fprintf(stderr, "hermes-kms-gpu-pair: trace: atomic commit failed (%s), flags 0x%x, %u objects\n",
+		strerror(err), a->flags, a->count_objs);
+	for (uint32_t o = 0; o < a->count_objs; o++) {
+		fprintf(stderr, "hermes-kms-gpu-pair: trace:   object %u:", objs[o]);
+		for (uint32_t i = 0; i < counts[o]; i++, k++) {
+			drmModePropertyPtr prop = drmModeGetProperty(fd, props[k]);
+			const char *name = prop ? prop->name : "?";
+
+			fprintf(stderr, " %s=%" PRIu64, name, values[k]);
+			if (prop && strcmp(name, "FB_ID") == 0 && values[k]) {
+				drmModeFB2Ptr fb = drmModeGetFB2(fd, (uint32_t)values[k]);
+
+				if (fb) {
+					fprintf(stderr, "(%ux%u fmt 0x%08x mod 0x%" PRIx64 ")", fb->width, fb->height,
+						fb->pixel_format, fb->modifier);
+					drmModeFreeFB2(fb);
+				}
+			} else if (prop && strcmp(name, "MODE_ID") == 0 && values[k]) {
+				drmModePropertyBlobPtr blob = drmModeGetPropertyBlob(fd, (uint32_t)values[k]);
+
+				if (blob && blob->length >= sizeof(struct drm_mode_modeinfo)) {
+					const struct drm_mode_modeinfo *m = blob->data;
+
+					fprintf(stderr, "(%ux%u@%u)", m->hdisplay, m->vdisplay, m->vrefresh);
+				}
+				if (blob)
+					drmModeFreePropertyBlob(blob);
+			} else if (prop && (strncmp(name, "SRC_", 4) == 0)) {
+				fprintf(stderr, "(%.2f)", values[k] / 65536.0);
+			}
+			if (prop)
+				drmModeFreeProperty(prop);
+		}
+		fputc('\n', stderr);
+	}
+}
+
+__attribute__((visibility("default")))
+int drmIoctl(int fd, unsigned long request, void *arg)
+{
+	static hkp_drm_ioctl_fn real;
+	int ret, err;
+
+	if (!real)
+		real = (hkp_drm_ioctl_fn)dlsym(RTLD_NEXT, "drmIoctl");
+	if (!real) {
+		errno = ENOSYS;
+		return -1;
+	}
+	ret = real(fd, request, arg);
+	if (ret == 0 || request != DRM_IOCTL_MODE_ATOMIC || hkp_in_trace || !hkp_trace() || !hkp_is_hermes_fd(fd))
+		return ret;
+	err = errno;
+	hkp_in_trace = 1;
+	hkp_trace_commit(fd, arg, err);
+	hkp_in_trace = 0;
+	errno = err;
+	return ret;
 }

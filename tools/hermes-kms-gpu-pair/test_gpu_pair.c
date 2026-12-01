@@ -6,6 +6,8 @@
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <unistd.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <xf86drm.h>
 
 int hermes_kms_gpu_pair_rewrite(drmDevicePtr *devs, int count);
@@ -74,6 +76,27 @@ int main(void)
 	drmDevicePtr list3[] = { &hermes3, &other };
 	CHECK(hermes_kms_gpu_pair_rewrite(list3, 2) == 0);
 	CHECK(hermes_kms_gpu_pair_rewrite(NULL, 0) == 0);
+
+	/* Trace: a failed atomic ioctl on a "Hermes-KMS" fd is decoded and the
+	 * caller still sees the original failure and errno. /dev/null is the
+	 * fake card (sysfs 1:3 above); the real ioctl fails with ENOTTY. */
+	{
+		uint32_t objs[2] = { 38, 42 }, counts[2] = { 2, 1 }, props[3] = { 1, 2, 3 };
+		uint64_t values[3] = { 1920, 1080, 0 };
+		struct drm_mode_atomic a = {
+			.flags = DRM_MODE_ATOMIC_TEST_ONLY, .count_objs = 2,
+			.objs_ptr = (uintptr_t)objs, .count_props_ptr = (uintptr_t)counts,
+			.props_ptr = (uintptr_t)props, .prop_values_ptr = (uintptr_t)values,
+		};
+		int fd = open("/dev/null", O_RDWR);
+
+		setenv("HERMES_KMS_PAIR_TRACE", "1", 1);
+		errno = 0;
+		CHECK(drmIoctl(fd, DRM_IOCTL_MODE_ATOMIC, &a) == -1);
+		CHECK(errno == ENOTTY || errno == EINVAL);
+		unsetenv("HERMES_KMS_PAIR_TRACE");
+		close(fd);
+	}
 
 	/* Folding: libdrm returned one entry for card2 (card3 folded into it).
 	 * Needs real device nodes, so it runs only where mknod is allowed (root). */
