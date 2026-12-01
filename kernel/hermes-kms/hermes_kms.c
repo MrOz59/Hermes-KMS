@@ -828,9 +828,33 @@ static bool hermes_kms_build_output_edid(struct hermes_kms_output *output,
 	return representable;
 }
 
+/*
+ * Store the connector's current state where DRM reports it. connector->status
+ * is otherwise only refreshed by a probe, so a session card nobody probes
+ * once its compositor has gone kept reading "connected" in sysfs after its
+ * output was turned off. The same detect-and-store drm_helper_hpd_irq_event()
+ * does, for one connector.
+ */
+static void hermes_kms_refresh_connector_status(struct hermes_kms_output *output)
+{
+	struct drm_device *drm = &output->hdev->drm;
+	struct drm_connector *connector = &output->connector;
+
+	mutex_lock(&drm->mode_config.mutex);
+	connector->status = drm_helper_probe_detect(connector, NULL, false);
+	mutex_unlock(&drm->mode_config.mutex);
+}
+
+/*
+ * The output was connected or disconnected: record it, then tell userspace
+ * unless hotplug_events is off. Callers hold neither the output's state_lock
+ * nor mode_config.mutex.
+ */
 static bool hermes_kms_hotplug_event(struct hermes_kms_output *output)
 {
 	struct drm_device *drm = &output->hdev->drm;
+
+	hermes_kms_refresh_connector_status(output);
 
 	if (!hotplug_events)
 		return false;

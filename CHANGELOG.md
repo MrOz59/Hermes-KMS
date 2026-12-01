@@ -43,6 +43,12 @@ subject to change between minor releases.
 
 ### Fixed
 
+- A connector's status in sysfs follows the output when it is connected or
+  disconnected. DRM only refreshed it on a probe, so a session card whose
+  compositor had exited kept reading `connected` after its output was turned
+  off (or its owner closed the card). The driver now stores the detected state
+  before announcing the hotplug, whether or not `hotplug_events` is on.
+
 - The output index userspace chooses with SELECT_OUTPUT or SESSION_ACCESS is
   clamped with `array_index_nospec()` before it selects an output, so a
   mispredicted bounds check cannot read past the output array speculatively.

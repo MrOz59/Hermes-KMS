@@ -643,6 +643,9 @@ Other validation scripts (run as root, in the virtme-ng VM or on the host):
   blocks, and that `HDR_OUTPUT_METADATA` and `Colorspace` appear on the
   connector only when enabled, then verifies committed colour metadata through
   `ACQUIRE_FRAME2`. Needs no GPU or compositor;
+- `scripts/vm-connector-status-test.sh` — holds and probes an output, lets go,
+  and verifies the connector's sysfs status reads `disconnected` with no
+  further probe, with `hotplug_events` off and on. Needs no GPU or compositor;
 - `scripts/vm-sdr-only-test.sh` — loads with `hdr_enable=1` and verifies that
   an output connected with `SET_OUTPUT_SDR_ONLY` (`hermes-kmsctl --sdr-only`)
   publishes the 128-byte base EDID, and the same output without the flag the
