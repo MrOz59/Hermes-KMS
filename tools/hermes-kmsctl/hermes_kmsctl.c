@@ -38,6 +38,7 @@ static void usage(const char *argv0)
 		"  %s [OPTIONS] hold [WIDTHxHEIGHT@HZ]\n"
 		"  %s [OPTIONS] disable\n"
 		"Options: --device PATH --output N --session-file PATH --control PATH --verbose\n"
+		"         --sdr-only  connect the output as an SDR monitor (uapi 15)\n"
 		"For hold/enable, --session-file is created mode 0600; other commands read and bind it.\n"
 		"--control PATH creates a private FIFO that hold/enable read commands from:\n"
 		"  rotate  retire the current token, leaving running consumers bound,\n"
@@ -48,6 +49,8 @@ static void usage(const char *argv0)
 }
 
 static volatile sig_atomic_t stop_requested;
+/* --sdr-only: enabling SET_OUTPUTs carry HERMES_KMS_SET_OUTPUT_SDR_ONLY. */
+static bool sdr_only_requested;
 
 static void handle_stop_signal(int signal)
 {
@@ -255,6 +258,8 @@ static int print_caps(int fd)
 	       (caps.flags & HERMES_KMS_CAP_WRITEBACK_CONNECTOR) ? "true" : "false");
 	printf("sync_file=%s\n",
 	       (caps.flags & HERMES_KMS_CAP_SYNC_FILE) ? "true" : "false");
+	printf("sdr_only_output=%s\n",
+	       (caps.flags & HERMES_KMS_CAP_SDR_ONLY_OUTPUT) ? "true" : "false");
 	printf("dmabuf_export_planned=%s\n",
 	       (caps.flags & HERMES_KMS_CAP_DMABUF_EXPORT_PLANNED) ? "true" : "false");
 
@@ -785,6 +790,8 @@ static int set_output(int fd, bool enabled, const char *mode)
 
 	memset(&request, 0, sizeof(request));
 	request.enabled = enabled ? 1 : 0;
+	if (enabled && sdr_only_requested)
+		request.flags = HERMES_KMS_SET_OUTPUT_SDR_ONLY;
 
 	if (enabled && mode &&
 	    !parse_mode(mode, &request.width, &request.height,
@@ -1182,6 +1189,9 @@ int main(int argc, char **argv)
 			argi += 2;
 		} else if (strcmp(argv[argi], "--verbose") == 0) {
 			verbose = true;
+			argi++;
+		} else if (strcmp(argv[argi], "--sdr-only") == 0) {
+			sdr_only_requested = true;
 			argi++;
 		} else if (strcmp(argv[argi], "--control") == 0) {
 			if (argi + 1 >= argc) {

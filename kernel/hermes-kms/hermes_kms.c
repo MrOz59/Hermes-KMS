@@ -346,6 +346,12 @@ struct hermes_kms_output {
 	char output_name[HERMES_KMS_NAME_LEN];
 	u8 edid[2 * HERMES_KMS_EDID_SIZE];
 	/*
+	 * Connected with HERMES_KMS_SET_OUTPUT_SDR_ONLY: advertise and accept SDR
+	 * only, whatever the card's hdr_enable. Written under state_lock, read
+	 * locklessly by get_modes and atomic_check.
+	 */
+	bool sdr_only;
+	/*
 	 * Explicit KMS objects (CRTC + encoder + primary plane), rather than
 	 * drm_simple_display_pipe, so we can drive a software vblank timer the
 	 * way vkms does. The simple pipe helper does not support timer-based
@@ -1343,7 +1349,17 @@ static int hermes_kms_connector_get_modes(struct drm_connector *connector)
 	 * preferred by definition, so the CVT mode below has to clear that flag
 	 * rather than just set its own.
 	 */
-	drm_edid = drm_edid_alloc(output->edid, hermes_kms_edid_size(output->edid));
+	if (READ_ONCE(output->sdr_only) &&
+	    hermes_kms_edid_size(output->edid) > HERMES_KMS_EDID_SIZE) {
+		/* An SDR monitor: the base block alone, without the HDR extension. */
+		u8 base[HERMES_KMS_EDID_SIZE];
+
+		hermes_kms_edid_base_only(base, output->edid);
+		drm_edid = drm_edid_alloc(base, sizeof(base));
+	} else {
+		drm_edid = drm_edid_alloc(output->edid,
+					  hermes_kms_edid_size(output->edid));
+	}
 	if (drm_edid) {
 		drm_edid_connector_update(connector, drm_edid);
 		count += drm_edid_connector_add_modes(connector);
@@ -1438,8 +1454,11 @@ static int hermes_kms_connector_atomic_check(struct drm_connector *connector,
 	struct drm_plane_state *plane_state;
 	const struct hdr_output_metadata *hdr;
 
+	const bool hdr_allowed = output->hdev->display.hdr_enable &&
+				 !READ_ONCE(output->sdr_only);
+
 	if (new->hdr_output_metadata) {
-		if (!output->hdev->display.hdr_enable || new->hdr_output_metadata->length != sizeof(*hdr))
+		if (!hdr_allowed || new->hdr_output_metadata->length != sizeof(*hdr))
 			return -EINVAL;
 		hdr = new->hdr_output_metadata->data;
 		/* The EDID advertises traditional SDR and PQ, static type 1 only. */
@@ -1452,7 +1471,7 @@ static int hermes_kms_connector_atomic_check(struct drm_connector *connector,
 			return -EINVAL;
 	}
 	if (new->colorspace != DRM_MODE_COLORIMETRY_DEFAULT &&
-	    (!output->hdev->display.hdr_enable || new->colorspace != DRM_MODE_COLORIMETRY_BT2020_RGB))
+	    (!hdr_allowed || new->colorspace != DRM_MODE_COLORIMETRY_BT2020_RGB))
 		return -EINVAL;
 
 	if (new->crtc &&
@@ -2039,6 +2058,7 @@ static int hermes_kms_ioctl_get_caps(struct drm_device *drm, void *data,
 			      HERMES_KMS_CAP_SESSION_TOKEN |
 			      HERMES_KMS_CAP_SESSION_LIFECYCLE |
 			      HERMES_KMS_CAP_FRAME_COLOR |
+			      HERMES_KMS_CAP_SDR_ONLY_OUTPUT |
 			      HERMES_KMS_CAP_CURSOR_CAPTURE |
 			      HERMES_KMS_CAP_ZERO_COPY_TARGET |
 		      HERMES_KMS_CAP_SYNC_FILE;
@@ -3320,13 +3340,17 @@ static int hermes_kms_ioctl_set_output(struct drm_device *drm, void *data,
 	bool mode_changed;
 	bool owner_assigned;
 	bool session_transition = false;
+	bool sdr_changed;
+	bool sdr_only;
 	bool state_changed;
 	bool was_enabled;
 
 	if (!context)
 		return -EINVAL;
-	if (request->flags || request->enabled > 1)
+	if ((request->flags & ~HERMES_KMS_SET_OUTPUT_SDR_ONLY) ||
+	    (request->flags && !request->enabled) || request->enabled > 1)
 		return -EINVAL;
+	sdr_only = request->flags & HERMES_KMS_SET_OUTPUT_SDR_ONLY;
 
 	request->result_flags = 0;
 	request->session_id = 0;
@@ -3426,8 +3450,10 @@ static int hermes_kms_ioctl_set_output(struct drm_device *drm, void *data,
 	mode_changed = output->requested_width != width ||
 		       output->requested_height != height ||
 		       output->requested_refresh_hz != refresh_hz;
+	sdr_changed = output->sdr_only != sdr_only;
 	owner_assigned = output->owner_file != file || !output->session_id;
-	state_changed = !was_enabled || mode_changed || owner_assigned;
+	state_changed = !was_enabled || mode_changed || sdr_changed ||
+			owner_assigned;
 	if (state_changed &&
 	    !__ratelimit(&output->output_change_ratelimit)) {
 		mutex_unlock(&output->state_lock);
@@ -3446,6 +3472,7 @@ static int hermes_kms_ioctl_set_output(struct drm_device *drm, void *data,
 	output->requested_width = width;
 	output->requested_height = height;
 	output->requested_refresh_hz = refresh_hz;
+	WRITE_ONCE(output->sdr_only, sdr_only);
 	if (state_changed)
 		output->last_enable_ns = ktime_get_ns();
 	if (!was_enabled)
@@ -3476,8 +3503,8 @@ static int hermes_kms_ioctl_set_output(struct drm_device *drm, void *data,
 		return 0;
 	}
 
-	/* Make the connector advertise the freshly requested mode. */
-	if (mode_changed)
+	/* Make the connector advertise the freshly requested mode and EDID. */
+	if (mode_changed || sdr_changed)
 		hermes_kms_reprobe_modes(output);
 
 	hotplug_sent = hermes_kms_hotplug_event(output);
@@ -3489,8 +3516,9 @@ static int hermes_kms_ioctl_set_output(struct drm_device *drm, void *data,
 	if (hotplug_sent)
 		request->result_flags |= HERMES_KMS_SET_OUTPUT_RESULT_HOTPLUG_SENT;
 	drm_dbg_kms(drm,
-		    "%s connected virtual output %ux%u@%u session=%llu owner_pid=%d hotplug_sent=%d\n",
+		    "%s connected virtual output %ux%u@%u%s session=%llu owner_pid=%d hotplug_sent=%d\n",
 		    output->output_name, width, height, refresh_hz,
+		    sdr_only ? " sdr-only" : "",
 		    (unsigned long long)request->session_id,
 		    owner_pid ? owner_pid : -1, hotplug_sent);
 	mutex_unlock(&context->lock);
