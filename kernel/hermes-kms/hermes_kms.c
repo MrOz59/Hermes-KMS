@@ -19,6 +19,7 @@
 #include <linux/ktime.h>
 #include <linux/jiffies.h>
 #include <linux/math64.h>
+#include <linux/nospec.h>
 #include <linux/overflow.h>
 #include <linux/platform_device.h>
 #include <linux/ratelimit.h>
@@ -547,7 +548,9 @@ hermes_kms_output_for_context(struct hermes_kms_device *hdev,
 	if (!context || context->output_index >= hdev->output_count)
 		return &hdev->outputs[0];
 
-	return &hdev->outputs[context->output_index];
+	/* The index came from userspace (SELECT_OUTPUT): no speculative overrun. */
+	return &hdev->outputs[array_index_nospec(context->output_index,
+						 hdev->output_count)];
 }
 
 /*
@@ -825,9 +828,33 @@ static bool hermes_kms_build_output_edid(struct hermes_kms_output *output,
 	return representable;
 }
 
+/*
+ * Store the connector's current state where DRM reports it. connector->status
+ * is otherwise only refreshed by a probe, so a session card nobody probes
+ * once its compositor has gone kept reading "connected" in sysfs after its
+ * output was turned off. The same detect-and-store drm_helper_hpd_irq_event()
+ * does, for one connector.
+ */
+static void hermes_kms_refresh_connector_status(struct hermes_kms_output *output)
+{
+	struct drm_device *drm = &output->hdev->drm;
+	struct drm_connector *connector = &output->connector;
+
+	mutex_lock(&drm->mode_config.mutex);
+	connector->status = drm_helper_probe_detect(connector, NULL, false);
+	mutex_unlock(&drm->mode_config.mutex);
+}
+
+/*
+ * The output was connected or disconnected: record it, then tell userspace
+ * unless hotplug_events is off. Callers hold neither the output's state_lock
+ * nor mode_config.mutex.
+ */
 static bool hermes_kms_hotplug_event(struct hermes_kms_output *output)
 {
 	struct drm_device *drm = &output->hdev->drm;
+
+	hermes_kms_refresh_connector_status(output);
 
 	if (!hotplug_events)
 		return false;
@@ -2104,7 +2131,8 @@ static int hermes_kms_ioctl_select_output(struct drm_device *drm, void *data,
 
 	mutex_lock(&context->lock);
 	current_output = hermes_kms_output_for_context(hdev, context);
-	selected = &hdev->outputs[output_index];
+	selected = &hdev->outputs[array_index_nospec(output_index,
+						     hdev->output_count)];
 	if (current_output == selected) {
 		mutex_lock(&selected->state_lock);
 		if (selected->owner_file &&
@@ -3678,7 +3706,8 @@ get_token_unlock:
 
 		mutex_lock(&context->lock);
 		current_output = hermes_kms_output_for_context(hdev, context);
-		output = &hdev->outputs[output_index];
+		output = &hdev->outputs[array_index_nospec(output_index,
+							   hdev->output_count)];
 		if (current_output != output) {
 			mutex_lock(&current_output->state_lock);
 			if (current_output->owner_file == file)
