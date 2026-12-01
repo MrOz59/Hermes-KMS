@@ -43,6 +43,10 @@ subject to change between minor releases.
 
 ### Fixed
 
+- The output index userspace chooses with SELECT_OUTPUT or SESSION_ACCESS is
+  clamped with `array_index_nospec()` before it selects an output, so a
+  mispredicted bounds check cannot read past the output array speculatively.
+
 - ACQUIRE_FRAME, ACQUIRE_FRAME2 and ACQUIRE_CURSOR install the descriptors
   they return only once the whole call has succeeded. They installed each
   DMA-BUF and sync_file at once and closed them by number when a later step

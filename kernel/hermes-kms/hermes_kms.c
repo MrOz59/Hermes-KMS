@@ -19,6 +19,7 @@
 #include <linux/ktime.h>
 #include <linux/jiffies.h>
 #include <linux/math64.h>
+#include <linux/nospec.h>
 #include <linux/overflow.h>
 #include <linux/platform_device.h>
 #include <linux/ratelimit.h>
@@ -547,7 +548,9 @@ hermes_kms_output_for_context(struct hermes_kms_device *hdev,
 	if (!context || context->output_index >= hdev->output_count)
 		return &hdev->outputs[0];
 
-	return &hdev->outputs[context->output_index];
+	/* The index came from userspace (SELECT_OUTPUT): no speculative overrun. */
+	return &hdev->outputs[array_index_nospec(context->output_index,
+						 hdev->output_count)];
 }
 
 /*
@@ -2104,7 +2107,8 @@ static int hermes_kms_ioctl_select_output(struct drm_device *drm, void *data,
 
 	mutex_lock(&context->lock);
 	current_output = hermes_kms_output_for_context(hdev, context);
-	selected = &hdev->outputs[output_index];
+	selected = &hdev->outputs[array_index_nospec(output_index,
+						     hdev->output_count)];
 	if (current_output == selected) {
 		mutex_lock(&selected->state_lock);
 		if (selected->owner_file &&
@@ -3678,7 +3682,8 @@ get_token_unlock:
 
 		mutex_lock(&context->lock);
 		current_output = hermes_kms_output_for_context(hdev, context);
-		output = &hdev->outputs[output_index];
+		output = &hdev->outputs[array_index_nospec(output_index,
+							   hdev->output_count)];
 		if (current_output != output) {
 			mutex_lock(&current_output->state_lock);
 			if (current_output->owner_file == file)
