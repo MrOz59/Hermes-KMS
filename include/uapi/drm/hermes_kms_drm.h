@@ -16,7 +16,7 @@
 extern "C" {
 #endif
 
-#define HERMES_KMS_UAPI_VERSION 14
+#define HERMES_KMS_UAPI_VERSION 15
 
 #define HERMES_KMS_NAME_LEN 32
 
@@ -52,6 +52,8 @@ extern "C" {
 #define HERMES_KMS_CAP_SESSION_LIFECYCLE	(1ULL << 17)
 /* ACQUIRE_FRAME2 returns colour state atomically with the captured buffer. */
 #define HERMES_KMS_CAP_FRAME_COLOR		(1ULL << 18)
+/* SET_OUTPUT accepts HERMES_KMS_SET_OUTPUT_SDR_ONLY (uapi >= 15). */
+#define HERMES_KMS_CAP_SDR_ONLY_OUTPUT		(1ULL << 19)
 #define HERMES_KMS_CAP_DMABUF_EXPORT_PLANNED	(1ULL << 32)
 #define HERMES_KMS_CAP_ZERO_COPY_TARGET		(1ULL << 33)
 #define HERMES_KMS_CAP_WRITEBACK_CONNECTOR	(1ULL << 34)
@@ -96,6 +98,19 @@ extern "C" {
 #define HERMES_KMS_CURSOR_DMABUF_VALID		(1ULL << 7)
 #define HERMES_KMS_CURSOR_SYNC_FILE_VALID	(1ULL << 8)
 #define HERMES_KMS_CURSOR_GEOMETRY_VALID	(1ULL << 9)
+
+/*
+ * SET_OUTPUT request flags (uapi >= 15; older drivers reject any flag with
+ * -EINVAL).
+ *
+ * SDR_ONLY: on a card loaded with hdr_enable, connect this output as an SDR
+ * monitor: its EDID drops the HDR extension block and commits carrying HDR
+ * metadata or a BT2020 colorspace are refused. It lets a client that asked
+ * for SDR get SDR from a compositor that turns HDR on whenever the monitor
+ * offers it. The flag is applied on every enabling SET_OUTPUT; changing it
+ * on a connected output re-probes the connector and sends a hotplug.
+ */
+#define HERMES_KMS_SET_OUTPUT_SDR_ONLY			(1U << 0)
 
 #define HERMES_KMS_SET_OUTPUT_RESULT_CONNECTED		(1U << 0)
 #define HERMES_KMS_SET_OUTPUT_RESULT_OWNER_ASSIGNED	(1U << 1)

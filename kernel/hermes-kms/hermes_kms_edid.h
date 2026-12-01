@@ -647,4 +647,21 @@ static inline unsigned int hermes_kms_edid_size(const u8 *edid)
 	       (1u + edid[HERMES_KMS_EDID_EXT_COUNT_OFFSET]);
 }
 
+/*
+ * Copy @edid's base block to @dst as a complete single-block EDID: the
+ * extension count is cleared and the checksum redone. The HDR advertisement
+ * lives only in the CTA extension, so this is the same monitor without HDR.
+ */
+static inline void hermes_kms_edid_base_only(u8 *dst, const u8 *edid)
+{
+	u8 sum = 0;
+	unsigned int i;
+
+	memcpy(dst, edid, HERMES_KMS_EDID_SIZE);
+	dst[HERMES_KMS_EDID_EXT_COUNT_OFFSET] = 0;
+	for (i = 0; i < HERMES_KMS_EDID_CHECKSUM_OFFSET; i++)
+		sum += dst[i];
+	dst[HERMES_KMS_EDID_CHECKSUM_OFFSET] = (u8)-sum;
+}
+
 #endif /* HERMES_KMS_EDID_H */
