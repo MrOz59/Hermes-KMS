@@ -203,7 +203,7 @@ an independently developed consumer separate from the Hermes application; see
   while keeping the framebuffer pitch independently aligned for DMA-BUF;
 - eight- and ten-bit scanout formats (`XRGB8888`/`ARGB8888` and the `2101010`
   variants), with the advertised EDID depth selected by `color_depth=`;
-- optional HDR advertisement (`hdr_enable=1`, default off), which adds a
+- HDR10 advertisement by default, adding a
   CTA-861 EDID extension (HDR Static Metadata + BT2020 Colorimetry data blocks)
   and the `HDR_OUTPUT_METADATA` and `Colorspace` connector properties as one
   unit, plus UAPI v14 `ACQUIRE_FRAME2` for atomic frame/colour snapshots;
@@ -505,29 +505,18 @@ sudo insmod kernel/hermes-kms/hermes_kms.ko initial_enabled=0 session_devices=4 
 
 ### HDR advertisement
 
-`hdr_enable=1` (default off, load-time only) makes the output advertise HDR. It
-gates every mechanism together, so the output never advertises a subset: the
+Hermes-KMS advertises HDR10 by default. The HDR advertisement includes the
 CTA-861 HDR Static Metadata and BT2020 Colorimetry data blocks in the EDID, and
 the `HDR_OUTPUT_METADATA` and `Colorspace` connector properties. All of them are
 needed because compositors gate HDR behind a chain rather than a single signal;
 [`docs/driver-design.md`](docs/driver-design.md) walks through the KWin integration
 used when implementing that chain and why each mechanism is load-bearing.
 
-```bash
-sudo modprobe hermes_kms hdr_enable=1
-```
-
-To apply it at every module load, drop a file in `/etc/modprobe.d`:
-
-```
-# /etc/modprobe.d/hermes-kms-hdr.conf
-options hermes_kms hdr_enable=1
-```
-
-For a ten-bit HDR10 setup, use `hdr_enable=1 color_depth=10` together and keep
-the normal `initial_enabled=0` owner-controlled lifecycle. Store the HDR options
-in a separate `/etc/modprobe.d/hermes-kms-hdr.conf` and reboot if the module is
-already loaded. Configfs cards can set the same options before card creation.
+The compositor selects the output's active dynamic range. Automatic depth
+(`color_depth=0`) advertises ten bits per primary with HDR and eight with SDR.
+Set `hdr_enable=0` at module load to advertise SDR only, or configure these
+attributes before creating a configfs card. The HDR profile needs a mode range
+that includes 640×480 at 60 Hz.
 
 UAPI v14 implements the capture side: `HERMES_KMS_CAP_FRAME_COLOR` advertises
 `ACQUIRE_FRAME2`, which returns the frame and its committed colour/HDR metadata
@@ -643,8 +632,8 @@ Other validation scripts (run as root, in the virtme-ng VM or on the host):
   packaged unit's hardening plus configured-user socket ownership;
 - `scripts/vm-uapi-v7-compat-test.sh` — verifies an unmodified v0.1.2 control
   client remains confined to the first output under the current UAPI;
-- `scripts/vm-hdr-test.sh` — loads with `hdr_enable=0`, `hdr_enable=1` and
-  `hdr_enable=1 color_depth=10`, and verifies the published EDID length (128 vs
+- `scripts/vm-hdr-test.sh` — checks the default ten-bit HDR advertisement and
+  explicit SDR and eight-bit HDR overrides. It verifies EDID length (128 vs
   256 bytes), the CTA extension's HDR Static Metadata and BT2020 Colorimetry
   blocks, and that `HDR_OUTPUT_METADATA` and `Colorspace` appear on the
   connector only when enabled, then verifies committed colour metadata through
@@ -652,7 +641,7 @@ Other validation scripts (run as root, in the virtme-ng VM or on the host):
 - `scripts/vm-connector-status-test.sh` — holds and probes an output, lets go,
   and verifies the connector's sysfs status reads `disconnected` with no
   further probe, with `hotplug_events` off and on. Needs no GPU or compositor;
-- `scripts/vm-sdr-only-test.sh` — loads with `hdr_enable=1` and verifies that
+- `scripts/vm-sdr-only-test.sh` — uses the default HDR10 load and verifies that
   an output connected with `SET_OUTPUT_SDR_ONLY` (`hermes-kmsctl --sdr-only`)
   publishes the 128-byte base EDID, and the same output without the flag the
   256-byte one with the CTA extension. Needs no GPU or compositor;

@@ -10,7 +10,7 @@ grep -q 'virtme' /proc/cmdline || { echo 'requires a disposable virtme guest' >&
 [[ -x "$BIN" ]] || { echo 'build with make check-hdr-build first' >&2; exit 1; }
 modprobe drm_shmem_helper
 modprobe configfs
-insmod "$KO" hdr_enable=1 color_depth=10 hotplug_events=0
+insmod "$KO" hotplug_events=0
 trap 'rmmod hermes_kms' EXIT
 for node in /sys/class/drm/card[0-9]*; do
  [[ -e "$node/device/driver" ]] || continue

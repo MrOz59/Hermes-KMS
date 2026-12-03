@@ -65,7 +65,8 @@ separate milestones. See [the changelog](../CHANGELOG.md) for release history.
   output, which ends the stream. `hermes-kmsctl hold --control PATH` reaches
   both from the command line through a private FIFO, since the owner's
   authorization is the descriptor itself and a second invocation cannot have it.
-- HDR *advertisement* behind `hdr_enable=1` (default off): a CTA-861 EDID
+- HDR *advertisement* enabled by default on eligible mode ranges, with
+  automatic ten-bit depth: a CTA-861 EDID
   extension carrying HDR Static Metadata (PQ) and BT2020 Colorimetry data
   blocks, plus the `HDR_OUTPUT_METADATA` and `Colorspace` connector properties,
   gated as one unit so the output never advertises a subset. This is what makes

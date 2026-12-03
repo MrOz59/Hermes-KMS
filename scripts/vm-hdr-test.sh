@@ -12,11 +12,9 @@
 # a compositor then enables HDR, or what a consumer receives; that needs
 # hardware and is out of scope.
 #
-# The three things this pins down:
+# Checks:
 #
-#   1. The module loads with hdr_enable=1 at all. The property-attach helper it
-#      calls changed return type between 7.1 and 7.2, so this is where a build
-#      that compiled against the wrong assumption would surface.
+#   1. The default module load publishes HDR10 with ten bits per primary.
 #   2. The published EDID is 128 bytes with hdr_enable=0 and 256 with
 #      hdr_enable=1. The driver's buffer is always 256, so publishing the
 #      buffer's capacity instead of the EDID's own length is invisible on the
@@ -133,10 +131,10 @@ command -v modetest >/dev/null || {
 printf '=== kernel %s ===\n' "$(uname -r)"
 
 # ---------------------------------------------------------------------------
-# hdr_enable=0: the default, and the path that must stay byte-for-byte as it was
+# The opt-out retains the eight-bit SDR EDID and connector properties.
 # ---------------------------------------------------------------------------
 printf '\n--- hdr_enable=0 ---\n'
-insmod "$KO" initial_enabled=1 hotplug_events=0 outputs=1
+insmod "$KO" initial_enabled=1 hotplug_events=0 outputs=1 hdr_enable=0
 LOADED_BY_TEST=1
 sleep 0.5
 
@@ -160,6 +158,8 @@ cp "$CONN/edid" "$TEST_TMP/sdr.bin"
 check "published EDID size" "128" "$(stat -c%s "$TEST_TMP/sdr.bin")"
 check "extension count byte" "0" \
 	"$(od -An -tu1 -j126 -N1 "$TEST_TMP/sdr.bin" | tr -d ' ')"
+check "SDR EDID states eight bits per primary" "a0" \
+	"$(od -An -tx1 -j20 -N1 "$TEST_TMP/sdr.bin" | tr -d ' ')"
 
 lacks "no Colorspace property when disabled" "Colorspace" "$TEST_TMP/sdr-props.log"
 lacks "no HDR_OUTPUT_METADATA when disabled" "HDR_OUTPUT_METADATA" \
@@ -170,10 +170,10 @@ LOADED_BY_TEST=0
 sleep 0.3
 
 # ---------------------------------------------------------------------------
-# hdr_enable=1: the advertisement itself
+# At eight bits, the HDR extension must preserve the base block.
 # ---------------------------------------------------------------------------
-printf '\n--- hdr_enable=1 ---\n'
-insmod "$KO" initial_enabled=1 hotplug_events=0 outputs=1 hdr_enable=1
+printf '\n--- hdr_enable=1 color_depth=8 ---\n'
+insmod "$KO" initial_enabled=1 hotplug_events=0 outputs=1 hdr_enable=1 color_depth=8
 LOADED_BY_TEST=1
 sleep 0.5
 
@@ -233,23 +233,22 @@ check "module unloaded cleanly" "gone" \
 	"$([ -d /sys/module/hermes_kms ] && echo present || echo gone)"
 
 # ---------------------------------------------------------------------------
-# hdr_enable=1 with color_depth=10: the pairing the documentation discusses.
-# Nothing here claims HDR works end to end -- only that the two load together
-# and that ten-bit reaches the EDID, since the docs tell users to try them
-# together and a load-time interaction between them would strand that advice.
+# Default HDR10 with no hdr_enable or color_depth module arguments.
 # ---------------------------------------------------------------------------
-printf '\n--- hdr_enable=1 color_depth=10 ---\n'
-insmod "$KO" initial_enabled=1 hotplug_events=0 outputs=1 hdr_enable=1 color_depth=10
+printf '\n--- default HDR10 ---\n'
+insmod "$KO" initial_enabled=1 hotplug_events=0 outputs=1
 LOADED_BY_TEST=1
 sleep 0.5
 
 CONN="$(hermes_connector_dir)" || {
-	printf 'FAIL: no Hermes connector found with hdr_enable=1 color_depth=10\n' >&2
+	printf 'FAIL: no Hermes connector found with default parameters\n' >&2
 	exit 1
 }
 timeout -k 1s 20s modetest -M hermes-kms -c > "$TEST_TMP/ten-bit.log" 2>&1 || true
 cp "$CONN/edid" "$TEST_TMP/ten-bit.bin"
 
+check "default hdr_enable module parameter" "Y" \
+	"$(cat /sys/module/hermes_kms/parameters/hdr_enable)"
 check "published EDID size" "256" "$(stat -c%s "$TEST_TMP/ten-bit.bin")"
 # Video input byte: 0x80 sets digital, bits 6:4 carry the depth field, and the
 # EDID depth code for ten bits per primary is 3 -- so 0x80 | (3 << 4) = 0xb0.
@@ -258,6 +257,11 @@ check "EDID states ten bits per primary" "b0" \
 contains "HDR_OUTPUT_METADATA still attached at ten bits" "HDR_OUTPUT_METADATA" \
 	"$TEST_TMP/ten-bit.log"
 contains "Colorspace still attached at ten bits" "BT2020_RGB" "$TEST_TMP/ten-bit.log"
+if command -v edid-decode >/dev/null 2>&1; then
+	edid-decode "$TEST_TMP/ten-bit.bin" > "$TEST_TMP/ten-bit-decode.log"
+	contains "default EDID advertises PQ" "SMPTE ST2084" "$TEST_TMP/ten-bit-decode.log"
+	contains "default EDID advertises BT.2020 RGB" "BT2020RGB" "$TEST_TMP/ten-bit-decode.log"
+fi
 
 rmmod hermes_kms
 LOADED_BY_TEST=0
@@ -270,13 +274,13 @@ check "module unloaded cleanly" "gone" \
 # way a compositor does and read it back through the capture UAPI. This is the
 # part advertisement cannot cover, so it runs the atomic commit itself.
 # ---------------------------------------------------------------------------
-printf '\n--- per-frame colour metadata (hdr_enable=1) ---\n'
+printf '\n--- per-frame colour metadata with default HDR10 ---\n'
 HDR_TOOL="$REPO/tools/hermes-hdr-metadata-test/hermes-hdr-metadata-test"
 if [ ! -x "$HDR_TOOL" ]; then
 	printf 'FAIL: %s is missing; build it with: make tools\n' "$HDR_TOOL" >&2
 	FAIL=1
 else
-	insmod "$KO" initial_enabled=1 hotplug_events=0 outputs=1 hdr_enable=1 color_depth=10
+	insmod "$KO" initial_enabled=1 hotplug_events=0 outputs=1
 	LOADED_BY_TEST=1
 	sleep 0.5
 	if timeout -k 1s 60s "$HDR_TOOL" > "$TEST_TMP/metadata.log" 2>&1; then

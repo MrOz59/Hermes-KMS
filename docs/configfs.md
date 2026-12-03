@@ -64,8 +64,8 @@ settings initially inherit module parameters, except for the generic identity.
 | `initial_width`, `initial_height` | Preferred/initial visible geometry, each 64–16384, validated against the envelope. Exact streaming modes may later be requested with `SET_OUTPUT`. |
 | `initial_refresh_hz` | Initial refresh, 1–1000 Hz, within the envelope. |
 | `physical_width_mm`, `physical_height_mm` | 0–2550 mm; set both or leave both 0 (undefined size). |
-| `color_depth` | 8 or 10 bits per RGB primary (checked when enabling the card). This is EDID precision, not proof of HDR. |
-| `hdr_enable` | Boolean; adds PQ/BT.2020 HDR advertisement and connector properties. The profile must include 640x480@60 for CTA conformity. |
+| `color_depth` | 8 or 10 bits per RGB primary. Automatic (0) uses ten when the card advertises HDR and eight otherwise. |
+| `hdr_enable` | Boolean; adds PQ/BT.2020 HDR advertisement and connector properties. An explicit 1 requires 640×480 at 60 Hz in the mode range. |
 | `initial_enabled` | Boolean; initial connector connection, default inherited from the module (normally false). Distinct from card creation. |
 | `non_desktop` | Boolean; mark the connector non-desktop, subject to compositor policy. |
 | `manufacturer` | Three uppercase ASCII letters; generic default `VRT`. This changes EDID identity, not the DRM protocol name. |
@@ -86,9 +86,10 @@ range that overlaps a live output fails card creation. Static cards keep their
 Always identify the driver as `hermes-kms` through `DRM_IOCTL_VERSION` before
 issuing private ioctls, regardless of the configured display name.
 
-To advertise ten-bit HDR10, set `color_depth=10` and `hdr_enable=1` before
-creation. `ACQUIRE_FRAME2` carries the actual committed colour state; neither
-setting forces the compositor into HDR. See [hdr-capture.md](hdr-capture.md).
+The inherited defaults advertise ten-bit HDR on profiles that include the CTA
+baseline of 640×480 at 60 Hz. Inherited HDR is skipped for ranges that exclude
+that mode. The compositor controls the output's active colour state and
+`ACQUIRE_FRAME2` reports that state. See [hdr-capture.md](hdr-capture.md).
 
 ## Private compositor cards and access policy
 
