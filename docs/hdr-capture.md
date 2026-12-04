@@ -12,9 +12,10 @@ HDR10 signalling: BT.2020 RGB, ST2084/PQ, and CTA type-1 static metadata. It doe
 not implement HLG, Dolby Vision, HDR10+, YUV scanout, tone mapping or encoding.
 Those are separate features, not synonyms for ten-bit framebuffer support.
 
-Enable advertisement with `hdr_enable=1 color_depth=10`. For static cards these
-are load-time options; runtime configfs cards can set both attributes before
-creation (see [configfs.md](configfs.md)). The default stays SDR.
+Cards advertise HDR10 by default on mode ranges that include 640×480 at 60 Hz.
+With automatic depth, the EDID advertises ten bits per primary with HDR and
+eight with SDR. Use the load-time `hdr_enable=0` option for an SDR card or set
+the attribute before creating a [configfs card](configfs.md).
 The existing CTA blocks advertise PQ and BT.2020, and the connector exposes
 `Colorspace` and `HDR_OUTPUT_METADATA`. The compositor chooses its output state.
 Eight-bit PQ is permitted (for compositor dithering); format and transfer function

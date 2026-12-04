@@ -356,6 +356,27 @@ else
 	printf 'ok: profile without an EDID-encodable timing rejected\n'
 fi
 rmdir "$CONFIGFS/invalid-edid"
+mkdir "$CONFIGFS/legacy-sdr"
+printf 1280 > "$CONFIGFS/legacy-sdr/min_width"
+printf 720 > "$CONFIGFS/legacy-sdr/min_height"
+printf 1 > "$CONFIGFS/legacy-sdr/initial_enabled"
+printf 1 > "$CONFIGFS/legacy-sdr/enabled"
+legacy_card="$(cat "$CONFIGFS/legacy-sdr/card")"
+modetest -M hermes-kms -c >/dev/null
+legacy_connector="$(find /sys/class/drm -maxdepth 1 -name "$legacy_card-Virtual-*" | head -n 1)"
+check "profile without CTA baseline publishes SDR EDID" 128 "$(wc -c < "$legacy_connector/edid")"
+check "profile without CTA baseline defaults to eight bits" a0 \
+	"$(od -An -tx1 -j20 -N1 "$legacy_connector/edid" | tr -d ' ')"
+printf 0 > "$CONFIGFS/legacy-sdr/enabled"
+printf 1 > "$CONFIGFS/legacy-sdr/hdr_enable"
+if printf 1 > "$CONFIGFS/legacy-sdr/enabled" 2>/dev/null; then
+	printf 'FAIL: explicit HDR on a profile without CTA baseline was accepted\n' >&2
+	FAIL=1
+	printf 0 > "$CONFIGFS/legacy-sdr/enabled"
+else
+	printf 'ok: explicit HDR requires the CTA baseline mode\n'
+fi
+rmdir "$CONFIGFS/legacy-sdr"
 mkdir "$CONFIGFS/runtime-only"
 default_serial="$(cat "$CONFIGFS/runtime-only/serial_base")"
 if printf 12 > "$CONFIGFS/runtime-only/color_depth" 2>/dev/null; then
@@ -364,12 +385,10 @@ if printf 12 > "$CONFIGFS/runtime-only/color_depth" 2>/dev/null; then
 else
 	printf 'ok: unsupported color depth rejected\n'
 fi
-printf 10 > "$CONFIGFS/runtime-only/color_depth"
 printf 1280 > "$CONFIGFS/runtime-only/max_width"
 printf 720 > "$CONFIGFS/runtime-only/max_height"
 printf 1280 > "$CONFIGFS/runtime-only/initial_width"
 printf 720 > "$CONFIGFS/runtime-only/initial_height"
-printf 1 > "$CONFIGFS/runtime-only/hdr_enable"
 printf 1 > "$CONFIGFS/runtime-only/initial_enabled"
 printf 600 > "$CONFIGFS/runtime-only/physical_width_mm"
 printf 340 > "$CONFIGFS/runtime-only/physical_height_mm"
@@ -389,6 +408,8 @@ runtime_connector="$(find /sys/class/drm -maxdepth 1 -name "$runtime_card-Virtua
 [ -n "$runtime_connector" ] || { printf 'FAIL: runtime connector missing\n' >&2; FAIL=1; }
 if [ -n "$runtime_connector" ]; then
 	check "per-card HDR EDID size" 256 "$(wc -c < "$runtime_connector/edid")"
+	check "per-card EDID defaults to ten bits" b0 \
+		"$(od -An -tx1 -j20 -N1 "$runtime_connector/edid" | tr -d ' ')"
 	if edid-decode --check "$runtime_connector/edid" >/dev/null 2>&1; then
 		printf 'ok: per-card branded HDR EDID is conformant\n'
 	else

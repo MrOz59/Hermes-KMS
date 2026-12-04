@@ -149,7 +149,6 @@
 #define HERMES_KMS_DEFAULT_HEIGHT 1080
 #define HERMES_KMS_DEFAULT_REFRESH_HZ 60
 #define HERMES_KMS_DEFAULT_MAX_REFRESH_HZ 240
-#define HERMES_KMS_DEFAULT_COLOR_DEPTH 8
 
 /*
  * Hard envelope the mode-range module parameters are clamped into. The upper
@@ -176,7 +175,7 @@
 static bool initial_enabled;
 static bool hotplug_events = true;
 static bool non_desktop;
-static bool hdr_enable;
+static bool hdr_enable = true;
 static bool insecure_legacy_unbound_access;
 static unsigned int initial_width = HERMES_KMS_DEFAULT_WIDTH;
 static unsigned int initial_height = HERMES_KMS_DEFAULT_HEIGHT;
@@ -205,7 +204,7 @@ MODULE_PARM_DESC(huge_gem,
 		 "EXPERIMENTAL: back buffers with 2 MiB folios where available, for testing importers that mishandle scattered pages. Needs a kernel with drm_gem_huge_mnt_create(). Default false");
 module_param(hdr_enable, bool, 0444);
 MODULE_PARM_DESC(hdr_enable,
-		 "Advertise HDR via a CTA-861 EDID extension (HDR Static Metadata + BT2020 Colorimetry data blocks) plus the HDR_OUTPUT_METADATA and Colorspace connector properties. Default false. Untested together with color_depth=10; validate that pairing before deployment");
+		 "Advertise HDR via a CTA-861 EDID extension and connector properties when the mode range supports it (default true)");
 /*
  * Load-time only, deliberately. At 0600 root could widen every output's capture
  * access on a live system, silently and mid-session: hermes_kms_file_has_access
@@ -255,7 +254,7 @@ static unsigned int max_height = HERMES_KMS_DEFAULT_MAX_HEIGHT;
 static unsigned int max_refresh_hz = HERMES_KMS_DEFAULT_MAX_REFRESH_HZ;
 static unsigned int physical_width_mm;
 static unsigned int physical_height_mm;
-static unsigned int color_depth = HERMES_KMS_DEFAULT_COLOR_DEPTH;
+static unsigned int color_depth;
 
 module_param(min_width, uint, 0444);
 MODULE_PARM_DESC(min_width, "Smallest accepted display mode width (default 640)");
@@ -272,7 +271,7 @@ MODULE_PARM_DESC(physical_width_mm, "Reported physical panel width in mm (0 leav
 module_param(physical_height_mm, uint, 0444);
 MODULE_PARM_DESC(physical_height_mm, "Reported physical panel height in mm (0 leaves it undefined)");
 module_param(color_depth, uint, 0444);
-MODULE_PARM_DESC(color_depth, "Bits per primary colour channel advertised in the EDID: 8 or 10 (default 8)");
+MODULE_PARM_DESC(color_depth, "EDID bits per primary: 8, 10, or 0 for automatic (10 with HDR, 8 with SDR)");
 
 module_param_array(scanout_modifiers, ullong, &scanout_modifier_count, 0444);
 MODULE_PARM_DESC(scanout_modifiers,
@@ -291,6 +290,19 @@ struct hermes_kms_display_config {
 	char output_prefix[21];
 	u64 modifiers[HERMES_KMS_PLANE_MODIFIER_SLOTS];
 };
+
+static bool hermes_kms_hdr_range_supported(const struct hermes_kms_display_config *display)
+{
+	/* The CTA extension advertises baseline 640x480p60. */
+	return display->min_width <= 640 && display->min_height <= 480 &&
+	       display->max_width >= 640 && display->max_height >= 480 &&
+	       display->max_refresh_hz >= 60;
+}
+
+static bool hermes_kms_color_depth_supported(u32 depth)
+{
+	return depth == 0 || depth == 8 || depth == 10;
+}
 
 /*
  * Per-device topology, handed to probe as platform data. The static devices
@@ -703,10 +715,8 @@ hermes_kms_drop_export_cache_locked(struct hermes_kms_export_cache *cache)
  * import.
  *
  * The 2101010 entries make ten-bit-per-channel composition possible, which is
- * the prerequisite for wide gamut and HDR. They are inert by default: the
- * synthetic EDID advertises eight bits per primary unless color_depth= says
- * otherwise, and a compositor will not drive an output deeper than its sink
- * claims to accept.
+ * the prerequisite for wide gamut and HDR. The EDID defaults to ten bits per
+ * primary when it advertises HDR, and eight bits for SDR-only cards.
  */
 static const u32 hermes_kms_formats[] = {
 	DRM_FORMAT_XRGB8888,
@@ -4720,6 +4730,12 @@ static int hermes_kms_probe(struct platform_device *pdev)
 		hdev->device_role = HERMES_KMS_DEVICE_ROLE_GENERAL;
 		hdev->session_index = 0;
 	}
+	if (hdev->display.hdr_enable && !hermes_kms_hdr_range_supported(&hdev->display)) {
+		drm_info(drm, "HDR unavailable: the mode range excludes CTA baseline 640x480p60\n");
+		hdev->display.hdr_enable = false;
+	}
+	if (!hdev->display.color_depth)
+		hdev->display.color_depth = hdev->display.hdr_enable ? 10 : 8;
 	memcpy(hdev->plane_modifiers, hdev->display.modifiers,
 	       sizeof(hdev->plane_modifiers));
 	if (output_count < 1 || output_count > HERMES_KMS_MAX_OUTPUTS) {
@@ -4994,6 +5010,7 @@ struct hermes_kms_config_device {
 	unsigned int access_uid;
 	struct hermes_kms_display_config display;
 	bool enabled;
+	bool hdr_explicit;
 };
 
 static bool hermes_kms_configfs_registered;
@@ -5370,7 +5387,7 @@ static ssize_t hermes_kms_config_device_index_show(struct config_item *item,
 	return sysfs_emit(page, "%d\n", value);
 }
 
-#define HERMES_KMS_CONFIG_U32_ATTR(name, low, high)                         \
+#define HERMES_KMS_CONFIG_U32_VALIDATED_ATTR(name, valid)                  \
 static ssize_t hermes_kms_config_##name##_show(struct config_item *item,    \
 					      char *page)                      \
 {                                                                          \
@@ -5391,7 +5408,7 @@ static ssize_t hermes_kms_config_##name##_store(struct config_item *item,   \
 	int ret = kstrtouint(page, 0, &value);                                 \
 	if (ret)                                                               \
 		return ret;                                                     \
-	if (value < (low) || value > (high))                                  \
+	if (!(valid))                                                         \
 		return -EINVAL;                                                \
 	mutex_lock(&cfg->lock);                                               \
 	if (cfg->enabled)                                                      \
@@ -5401,6 +5418,9 @@ static ssize_t hermes_kms_config_##name##_store(struct config_item *item,   \
 	mutex_unlock(&cfg->lock);                                             \
 	return ret ? ret : (ssize_t)count;                                    \
 }
+
+#define HERMES_KMS_CONFIG_U32_ATTR(name, low, high) \
+	HERMES_KMS_CONFIG_U32_VALIDATED_ATTR(name, value >= (low) && value <= (high))
 
 HERMES_KMS_CONFIG_U32_ATTR(min_width, 64, 16384)
 HERMES_KMS_CONFIG_U32_ATTR(min_height, 64, 16384)
@@ -5412,10 +5432,10 @@ HERMES_KMS_CONFIG_U32_ATTR(initial_height, 64, 16384)
 HERMES_KMS_CONFIG_U32_ATTR(initial_refresh_hz, 1, 1000)
 HERMES_KMS_CONFIG_U32_ATTR(physical_width_mm, 0, 2550)
 HERMES_KMS_CONFIG_U32_ATTR(physical_height_mm, 0, 2550)
-HERMES_KMS_CONFIG_U32_ATTR(color_depth, 8, 10)
+HERMES_KMS_CONFIG_U32_VALIDATED_ATTR(color_depth, hermes_kms_color_depth_supported(value))
 HERMES_KMS_CONFIG_U32_ATTR(serial_base, 0, INT_MAX - HERMES_KMS_MAX_OUTPUTS)
 
-#define HERMES_KMS_CONFIG_BOOL_ATTR(name)                                 \
+#define HERMES_KMS_CONFIG_BOOL_SHOW(name)                                 \
 static ssize_t hermes_kms_config_##name##_show(struct config_item *item,    \
 					       char *page)                     \
 {                                                                         \
@@ -5426,7 +5446,10 @@ static ssize_t hermes_kms_config_##name##_show(struct config_item *item,    \
 	value = cfg->display.name;                                           \
 	mutex_unlock(&cfg->lock);                                            \
 	return sysfs_emit(page, "%u\n", value);                             \
-}                                                                         \
+}
+
+#define HERMES_KMS_CONFIG_BOOL_ATTR(name)                                 \
+HERMES_KMS_CONFIG_BOOL_SHOW(name)                                         \
 static ssize_t hermes_kms_config_##name##_store(struct config_item *item,  \
 					       const char *page, size_t count)  \
 {                                                                         \
@@ -5447,7 +5470,27 @@ static ssize_t hermes_kms_config_##name##_store(struct config_item *item,  \
 
 HERMES_KMS_CONFIG_BOOL_ATTR(initial_enabled)
 HERMES_KMS_CONFIG_BOOL_ATTR(non_desktop)
-HERMES_KMS_CONFIG_BOOL_ATTR(hdr_enable)
+HERMES_KMS_CONFIG_BOOL_SHOW(hdr_enable)
+
+static ssize_t hermes_kms_config_hdr_enable_store(struct config_item *item,
+						 const char *page, size_t count)
+{
+	struct hermes_kms_config_device *cfg = to_hermes_kms_config_device(item);
+	bool value;
+	int ret = kstrtobool(page, &value);
+
+	if (ret)
+		return ret;
+	mutex_lock(&cfg->lock);
+	if (cfg->enabled) {
+		ret = -EBUSY;
+	} else {
+		cfg->display.hdr_enable = value;
+		cfg->hdr_explicit = true;
+	}
+	mutex_unlock(&cfg->lock);
+	return ret ? ret : (ssize_t)count;
+}
 
 static bool hermes_kms_valid_manufacturer(const char *value)
 {
@@ -5612,11 +5655,7 @@ static bool hermes_kms_config_display_valid(
 
 	if (d->min_width > d->max_width || d->min_height > d->max_height ||
 	    d->min_width > 4095 || d->min_height > 4095 ||
-	    (d->color_depth != 8 && d->color_depth != 10) ||
-	    (d->hdr_enable &&
-	     (d->min_width > 640 || d->min_height > 480 ||
-	      d->max_width < 640 || d->max_height < 480 ||
-	      d->max_refresh_hz < 60)) ||
+	    (cfg->hdr_explicit && d->hdr_enable && !hermes_kms_hdr_range_supported(d)) ||
 	    (!!d->physical_width_mm != !!d->physical_height_mm) ||
 	    !hermes_kms_valid_requested_mode(d, d->initial_width,
 					     d->initial_height,
@@ -5836,11 +5875,10 @@ static void __init hermes_kms_sanitize_mode_range(void)
 		min_height = min(min_height, 4095u);
 	}
 
-	if (color_depth != 8 && color_depth != 10) {
-		pr_warn("%s: color_depth=%u has no matching scanout format, using %u\n",
-			HERMES_KMS_DRIVER_NAME, color_depth,
-			HERMES_KMS_DEFAULT_COLOR_DEPTH);
-		color_depth = HERMES_KMS_DEFAULT_COLOR_DEPTH;
+	if (!hermes_kms_color_depth_supported(color_depth)) {
+		pr_warn("%s: color_depth=%u has no matching scanout format, using automatic depth\n",
+			HERMES_KMS_DRIVER_NAME, color_depth);
+		color_depth = 0;
 	}
 	physical_width_mm = min(physical_width_mm,
 				(unsigned int)HERMES_KMS_EDID_MAX_SIZE_MM);
@@ -5851,18 +5889,6 @@ static void __init hermes_kms_sanitize_mode_range(void)
 			HERMES_KMS_DRIVER_NAME);
 		physical_width_mm = physical_height_mm = 0;
 	}
-	if (hdr_enable && (min_width > 640 || min_height > 480 ||
-			   max_width < 640 || max_height < 480 ||
-			   max_refresh_hz < 60)) {
-		pr_warn("%s: disabling HDR because the configured mode range cannot provide CTA baseline 640x480p60\n",
-			HERMES_KMS_DRIVER_NAME);
-		hdr_enable = false;
-	}
-
-	if (hdr_enable && color_depth < 10)
-		pr_info("%s: HDR advertised with color_depth=%u; use color_depth=10 for ten-bit HDR scanout\n",
-			HERMES_KMS_DRIVER_NAME, color_depth);
-
 	if (min_width != requested_min_width ||
 	    min_height != requested_min_height ||
 	    max_width != requested_max_width ||

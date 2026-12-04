@@ -48,13 +48,12 @@ The driver does not render or convert pixels and reports the fourcc verbatim thr
 `ACQUIRE_FRAME`, so the list only has to cover what a compositor might compose
 into and an encoder might import.
 
-The ten-bit entries allow higher-precision wide-gamut and HDR scanout. They do
-not themselves select either encoding and are normally unused by default: a compositor will not drive an output deeper than its sink claims to
-accept, and the synthetic EDID advertises eight bits per primary unless
-`color_depth=` says otherwise. Raising it is therefore a deliberate choice, and
-consumers must be prepared for a ten-bit fourcc when it is made.
+The ten-bit entries allow higher-precision wide-gamut and HDR scanout.
+With automatic depth, the synthetic EDID advertises ten bits per primary
+when HDR is available and eight for an SDR card. Consumers use the committed
+colour state and fourcc to interpret the frame.
 
-HDR advertisement itself is implemented, gated behind `hdr_enable` (default off).
+HDR advertisement is controlled by `hdr_enable` (default on).
 When set, the synthetic EDID gains a CTA-861 extension block carrying both an HDR
 Static Metadata Data Block (PQ) and a BT2020 Colorimetry Data Block, and the
 connector attaches both the `HDR_OUTPUT_METADATA` property and a `Colorspace`
@@ -716,7 +715,7 @@ The module supports these topology and initial-state parameters:
 - `initial_refresh_hz`
 - `min_width`, `min_height`, `max_width`, `max_height`, `max_refresh_hz`
 - `physical_width_mm`, `physical_height_mm`
-- `color_depth`
+- `color_depth` (0 for automatic, 8 or 10 to override the advertised depth)
 - `outputs` (1–8, default 1, fixed until the module is reloaded)
 - `devices` (0–8; default 1, 0 creates no static cards for a configfs-only setup)
 - `session_devices` (0 disables the pool; 1–8 creates that many private cards
@@ -726,7 +725,8 @@ The module supports these topology and initial-state parameters:
 - `hdr_enable` (advertise HDR; gates a CTA-861 EDID extension carrying both an
   HDR Static Metadata block and a BT2020 Colorimetry block, plus the
   `HDR_OUTPUT_METADATA` and `Colorspace` connector properties, all together;
-  default off, load-time only for static cards; per-card configurable in configfs)
+  default on when the mode range includes 640×480 at 60 Hz, load-time only
+  for static cards; per-card configurable in configfs)
 - `huge_gem` (experimental, default off; huge-page-backed local dumb buffers
   where the target kernel exposes `drm_gem_huge_mnt_create()`; not a validated
   NVIDIA import fix and not an allocator for imported GPU buffers)

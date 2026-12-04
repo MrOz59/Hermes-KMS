@@ -6,7 +6,7 @@
 #   virtme-ng --run --cwd "$PWD" --exec \
 #     "bash scripts/vm-sdr-only-test.sh"
 #
-# Needs no GPU and no compositor. With hdr_enable=1 every output advertises
+# Needs no GPU and no compositor. By default every output advertises
 # HDR; SET_OUTPUT's SDR_ONLY flag must take it away for that connect only.
 # What this pins down:
 #
@@ -115,7 +115,7 @@ hold_and_measure()
 }
 
 printf '=== kernel %s ===\n' "$(uname -r)"
-insmod "$KO" initial_enabled=0 hotplug_events=0 outputs=1 hdr_enable=1
+insmod "$KO" initial_enabled=0 hotplug_events=0 outputs=1
 LOADED_BY_TEST=1
 sleep 0.5
 

@@ -39,6 +39,9 @@ subject to change between minor releases.
   with `-EINVAL`.
 
 ### Changed
+- Virtual displays advertise HDR10 by default. Automatic EDID depth uses ten
+  bits with HDR and eight with SDR. The compositor selects the active mode,
+  and `hdr_enable=0` requests the previous SDR advertisement.
 - Refer to Hermes consistently in the EGL/CUDA validation tool and driver test diagnostics.
 
 ### Fixed

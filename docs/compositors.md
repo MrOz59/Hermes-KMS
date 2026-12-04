@@ -95,9 +95,9 @@ Requirements and limits:
 - **Environment.** KWin passes its environment to what it starts. Unset
   `LD_PRELOAD`, `KWIN_DRM_DEVICES`, `KWIN_RENDER_NODES`, `HERMES_KMS_PAIR_GPU`
   and `XDG_SESSION_ID` in the session you start inside it.
-- **HDR** needs the card created with HDR enabled (`hdr_enable=Y`, and
-  `color_depth=10` for 10-bit) and HDR turned on for the output in KWin, for
-  example with `kscreen-doctor`.
+- **HDR** uses the card's default HDR10 advertisement. Enable HDR for the
+  output in a standalone KWin session with `kscreen-doctor`. Hermes can
+  activate it when an HDR client starts streaming.
 - **Capture** works as for any compositor: the frames are on the card, so
   `ACQUIRE_FRAME2` returns them with their colour state
   ([HDR capture contract](hdr-capture.md)).
