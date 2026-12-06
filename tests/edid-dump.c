@@ -27,7 +27,7 @@ static void usage(const char *argv0)
 		"          [--min-height N] [--width N] [--height N]\n"
 		"          [--refresh N] [--preferred-width N] [--preferred-height N]\n"
 		"          [--preferred-refresh N] [--physical-width-mm N]\n"
-		"          [--physical-height-mm N]\n"
+		"          [--physical-height-mm N] [--hdr-reference-peak-nits N]\n"
 		"\n"
 		"Writes the generated EDID to stdout as raw bytes.\n"
 		"Defaults match the module's own defaults with hdr_enable=0.\n",
@@ -59,6 +59,7 @@ int main(int argc, char **argv)
 		.color_depth = 8,
 	};
 	bool hdr = false;
+	u32 reference_peak_nits = 0;
 	u32 serial = 1;
 	int i;
 
@@ -89,6 +90,8 @@ int main(int argc, char **argv)
 
 		if (!strcmp(arg, "--color-depth"))
 			config.color_depth = parse_u32(arg, value);
+		else if (!strcmp(arg, "--hdr-reference-peak-nits"))
+			reference_peak_nits = parse_u32(arg, value);
 		else if (!strcmp(arg, "--min-width"))
 			config.min_width = parse_u32(arg, value);
 		else if (!strcmp(arg, "--min-height"))
@@ -123,7 +126,7 @@ int main(int argc, char **argv)
 	 * half-built EDID if the append rejects the base, rather than writing
 	 * bytes a parser would then be judged against.
 	 */
-	if (hdr && !hermes_kms_append_hdr_extension(edid)) {
+	if (hdr && !hermes_kms_append_hdr_extension(edid, reference_peak_nits)) {
 		fprintf(stderr, "refused to append the HDR extension to an invalid base\n");
 		return EXIT_FAILURE;
 	}

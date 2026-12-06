@@ -21,6 +21,13 @@ The existing CTA blocks advertise PQ and BT.2020, and the connector exposes
 Eight-bit PQ is permitted (for compositor dithering); format and transfer function
 are independent. For a ten-bit streaming path verify the acquired fourcc.
 
+Set the load-time option `hdr_reference_peak_nits=1000` to advertise an explicit
+virtual-display reference peak. Values from 100 to 10000 nits set both the CTA
+desired peak and frame-average luminance, rounded down to a representable code.
+The default `0` leaves those EDID fields unspecified. KWin can use the declared
+luminance when it constructs the HDR output metadata. This describes the
+virtual sink and leaves the captured pixel values unchanged.
+
 After driver identification, capability discovery and session authorization,
 require `HERMES_KMS_CAP_FRAME_COLOR`. Zero a `drm_hermes_kms_acquire_frame2`, set
 `frame.flags` to the desired buffer/fence requests, and call `ACQUIRE_FRAME2`.

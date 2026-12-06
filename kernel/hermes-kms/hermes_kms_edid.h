@@ -510,7 +510,7 @@ hermes_kms_build_edid(u8 *edid, u32 serial,
  * checksum rule; without it the block is silently dropped by EDID parsers.
  */
 static inline void hermes_kms_build_edid_hdr_extension_for_mode(
-	u8 *block, bool include_vic16)
+	u8 *block, bool include_vic16, u8 reference_peak_code)
 {
 	u8 checksum = 0;
 	unsigned int i, at;
@@ -535,15 +535,19 @@ static inline void hermes_kms_build_edid_hdr_extension_for_mode(
 	/*
 	 * HDR Static Metadata Data Block: a use-extended-tag data
 	 * block whose tag/length byte selects the extended-tag type (top three
-	 * bits 0x07) and declares three payload bytes following it, the
-	 * extended tag identifies it as HDR Static Metadata (0x06), the EOTF
-	 * byte offers SDR gamma and ST2084/PQ together, and the descriptor byte
-	 * declares Static Metadata Descriptor Type 1.
+	 * bits 0x07), followed by the extended tag, EOTF and descriptor.
+	 * A virtual sink with a configured reference peak has the same
+	 * full-frame luminance ceiling, so include both optional codes.
 	 */
-	block[at++] = (u8)((HERMES_KMS_CTA_TAG_EXTENDED << 5) | 3);
+	block[at++] = (u8)((HERMES_KMS_CTA_TAG_EXTENDED << 5) |
+			   (reference_peak_code ? 5 : 3));
 	block[at++] = HERMES_KMS_CTA_EXT_TAG_HDR_SM;
 	block[at++] = HERMES_KMS_HDR_EOTF_SDR_GAMMA | HERMES_KMS_HDR_EOTF_ST2084_PQ;
 	block[at++] = HERMES_KMS_HDR_SM_TYPE1;
+	if (reference_peak_code) {
+		block[at++] = reference_peak_code;
+		block[at++] = reference_peak_code;
+	}
 
 	/*
 	 * Colorimetry Data Block: another use-extended-tag data
@@ -568,7 +572,29 @@ static inline void hermes_kms_build_edid_hdr_extension_for_mode(
 
 static inline void hermes_kms_build_edid_hdr_extension(u8 *block)
 {
-	hermes_kms_build_edid_hdr_extension_for_mode(block, true);
+	hermes_kms_build_edid_hdr_extension_for_mode(block, true, 0);
+}
+
+/*
+ * Encode the configured reference peak as CTA desired luminance. Round down so
+ * the advertised value never exceeds the configured peak. A nonzero code is
+ * 50 * 2^(code / 32) cd/m². Use a Q24 multiplier for one step, rounded down.
+ */
+static inline u8 hermes_kms_edid_hdr_peak_code(u32 nits)
+{
+	const u64 target = (u64)nits << 24;
+	u64 level = 50ULL << 24;
+	u8 code;
+
+	if (nits < 100 || nits > 10000)
+		return 0;
+
+	for (code = 0; code < 244; code++) {
+		level = (level * 17144589ULL) >> 24;
+		if (level > target)
+			break;
+	}
+	return code;
 }
 
 /*
@@ -592,7 +618,8 @@ static inline void hermes_kms_build_edid_hdr_extension(u8 *block)
  * leave the extension region (edid[128..255]) untouched -- rather than
  * "finalizing" garbage.
  */
-static inline bool hermes_kms_append_hdr_extension(u8 *edid)
+static inline bool hermes_kms_append_hdr_extension(u8 *edid,
+						  u32 reference_peak_nits)
 {
 	u8 sum = 0;
 	unsigned int i;
@@ -613,7 +640,8 @@ static inline bool hermes_kms_append_hdr_extension(u8 *edid)
 		&edid[HERMES_KMS_EDID_SIZE],
 		memcmp(&edid[HERMES_KMS_EDID_DTD_OFFSET],
 		       &hermes_kms_edid_template[HERMES_KMS_EDID_DTD_OFFSET],
-		       12) == 0);
+		       12) == 0,
+		hermes_kms_edid_hdr_peak_code(reference_peak_nits));
 
 	return true;
 }
