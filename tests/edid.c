@@ -680,6 +680,10 @@ static void check_hdr_reference_peak(void)
 	CHECK(hermes_kms_edid_hdr_peak_code(99) == 0, "reject peaks below 100 nits");
 	CHECK(hermes_kms_edid_hdr_peak_code(100) == 32, "100 nits uses CTA code 32");
 	CHECK(hermes_kms_edid_hdr_peak_code(400) == 96, "400 nits uses CTA code 96");
+	CHECK(hermes_kms_edid_hdr_peak_code(1405) == 153,
+	      "code 154 is just above 1405 nits");
+	CHECK(hermes_kms_edid_hdr_peak_code(1406) == 154,
+	      "1406 nits can advertise CTA code 154");
 	CHECK(hermes_kms_edid_hdr_peak_code(10000) == 244,
 	      "ceiling must stay within the PQ range");
 	CHECK(hermes_kms_edid_hdr_peak_code(10001) == 0, "reject peaks above 10000 nits");

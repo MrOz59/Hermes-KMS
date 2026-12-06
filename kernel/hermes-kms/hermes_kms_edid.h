@@ -578,7 +578,9 @@ static inline void hermes_kms_build_edid_hdr_extension(u8 *block)
 /*
  * Encode the configured reference peak as CTA desired luminance. Round down so
  * the advertised value never exceeds the configured peak. A nonzero code is
- * 50 * 2^(code / 32) cd/m². Use a Q24 multiplier for one step, rounded down.
+ * 50 * 2^(code / 32) cd/m². Keep the luminance in Q24 and apply the
+ * fractional increase for one step with floor((2^(1/32) - 1) * 2^32).
+ * Multiplying only by the increase keeps the product within u64.
  */
 static inline u8 hermes_kms_edid_hdr_peak_code(u32 nits)
 {
@@ -590,7 +592,7 @@ static inline u8 hermes_kms_edid_hdr_peak_code(u32 nits)
 		return 0;
 
 	for (code = 0; code < 244; code++) {
-		level = (level * 17144589ULL) >> 24;
+		level += (level * 94047537ULL) >> 32;
 		if (level > target)
 			break;
 	}
