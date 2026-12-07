@@ -360,7 +360,7 @@ static void check_base_with_extension(const struct hermes_kms_edid_config *confi
 	      "%s: single-block base must have extension count 0", what);
 	pre_append_checksum = edid[HERMES_KMS_EDID_CHECKSUM_OFFSET];
 
-	appended = hermes_kms_append_hdr_extension(edid);
+	appended = hermes_kms_append_hdr_extension(edid, 0);
 	CHECK(appended, "%s: appending the extension to a valid base must succeed",
 	      what);
 
@@ -462,7 +462,7 @@ static void check_invalid_base_refused(const struct hermes_kms_edid_config *conf
 	CHECK((checksum & 0xff) != 0,
 	      "%s: corrupted base must not sum to zero", what);
 
-	appended = hermes_kms_append_hdr_extension(edid);
+	appended = hermes_kms_append_hdr_extension(edid, 0);
 	CHECK(!appended,
 	      "%s: appending to an invalid base must fail", what);
 
@@ -646,7 +646,7 @@ static void check_profile_preferred_timing(void)
 	height = dtd[5] | ((u32)(dtd[7] & 0xf0) << 4);
 	CHECK(width == 1280 && height == 720,
 	      "configured DTD is %ux%u, expected 1280x720", width, height);
-	CHECK(hermes_kms_append_hdr_extension(edid),
+	CHECK(hermes_kms_append_hdr_extension(edid, 0),
 	      "configured 720p EDID must accept the HDR extension");
 	CHECK(edid[HERMES_KMS_EDID_SIZE + 4] == 0x41 &&
 	      edid[HERMES_KMS_EDID_SIZE + 5] == 0x01 &&
@@ -663,6 +663,41 @@ static void check_profile_preferred_timing(void)
 	height = dtd[5] | ((u32)(dtd[7] & 0xf0) << 4);
 	CHECK(width <= config.max_width && height <= config.max_height,
 	      "fallback DTD %ux%u exceeds a 1280x720 profile", width, height);
+}
+
+static void check_hdr_reference_peak(void)
+{
+	static const struct hermes_kms_edid_config config = {
+		.max_width = 7680,
+		.max_height = 4320,
+		.max_refresh_hz = 120,
+	};
+	u8 edid[2 * HERMES_KMS_EDID_SIZE];
+	const u8 *cta = edid + HERMES_KMS_EDID_SIZE;
+	unsigned int checksum = 0;
+	unsigned int i;
+
+	CHECK(hermes_kms_edid_hdr_peak_code(99) == 0, "reject peaks below 100 nits");
+	CHECK(hermes_kms_edid_hdr_peak_code(100) == 32, "100 nits uses CTA code 32");
+	CHECK(hermes_kms_edid_hdr_peak_code(400) == 96, "400 nits uses CTA code 96");
+	CHECK(hermes_kms_edid_hdr_peak_code(1405) == 153,
+	      "code 154 is just above 1405 nits");
+	CHECK(hermes_kms_edid_hdr_peak_code(1406) == 154,
+	      "1406 nits can advertise CTA code 154");
+	CHECK(hermes_kms_edid_hdr_peak_code(10000) == 244,
+	      "ceiling must stay within the PQ range");
+	CHECK(hermes_kms_edid_hdr_peak_code(10001) == 0, "reject peaks above 10000 nits");
+
+	hermes_kms_build_edid(edid, 1, &config);
+	CHECK(hermes_kms_append_hdr_extension(edid, 1000), "append HDR EDID");
+	check_structure(edid, "reference peak EDID");
+	CHECK(cta[10] == 0xe5 && cta[11] == 6 && cta[14] == 138 && cta[15] == 138,
+	      "1000 nits must write CTA code 138 for peak and frame-average luminance");
+	CHECK(cta[16] == 0xe3 && cta[17] == 5 && cta[2] == 20,
+	      "luminance fields must shift the Colorimetry block and DTD offset");
+	for (i = 0; i < HERMES_KMS_EDID_SIZE; i++)
+		checksum += cta[i];
+	CHECK((checksum & 0xff) == 0, "HDR luminance extension checksum");
 }
 
 int main(void)
@@ -692,6 +727,7 @@ int main(void)
 	check_physical_size();
 	check_profile_preferred_timing();
 	check_color_depth();
+	check_hdr_reference_peak();
 	check_project_identity();
 
 	{

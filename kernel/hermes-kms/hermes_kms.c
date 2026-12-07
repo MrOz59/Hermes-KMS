@@ -176,6 +176,7 @@ static bool initial_enabled;
 static bool hotplug_events = true;
 static bool non_desktop;
 static bool hdr_enable = true;
+static unsigned int hdr_reference_peak_nits;
 static bool insecure_legacy_unbound_access;
 static unsigned int initial_width = HERMES_KMS_DEFAULT_WIDTH;
 static unsigned int initial_height = HERMES_KMS_DEFAULT_HEIGHT;
@@ -205,6 +206,9 @@ MODULE_PARM_DESC(huge_gem,
 module_param(hdr_enable, bool, 0444);
 MODULE_PARM_DESC(hdr_enable,
 		 "Advertise HDR via a CTA-861 EDID extension and connector properties when the mode range supports it (default true)");
+module_param(hdr_reference_peak_nits, uint, 0444);
+MODULE_PARM_DESC(hdr_reference_peak_nits,
+		 "Virtual HDR display reference peak and full-frame luminance in nits (100-10000, 0 leaves the EDID values unspecified)");
 /*
  * Load-time only, deliberately. At 0600 root could widen every output's capture
  * access on a live system, silently and mid-session: hermes_kms_file_has_access
@@ -283,6 +287,7 @@ struct hermes_kms_display_config {
 	u32 min_width, min_height, max_width, max_height, max_refresh_hz;
 	u32 initial_width, initial_height, initial_refresh_hz;
 	u32 physical_width_mm, physical_height_mm, color_depth;
+	u32 hdr_reference_peak_nits;
 	bool initial_enabled, non_desktop, hdr_enable;
 	u32 serial_base;
 	char manufacturer[4];
@@ -830,7 +835,9 @@ static bool hermes_kms_build_output_edid(struct hermes_kms_output *output,
 	 * extension-count byte at 0, so hermes_kms_edid_size() keeps reporting a
 	 * single block and the output degrades to advertising SDR.
 	 */
-	if (display->hdr_enable && !hermes_kms_append_hdr_extension(output->edid))
+	if (display->hdr_enable &&
+	    !hermes_kms_append_hdr_extension(output->edid,
+					    display->hdr_reference_peak_nits))
 		drm_warn(&output->hdev->drm,
 			 "%s: HDR extension refused an invalid base EDID; advertising SDR only\n",
 			 output->output_name);
@@ -4656,6 +4663,7 @@ static void hermes_kms_default_display_config(
 		.initial_enabled = initial_enabled,
 		.non_desktop = non_desktop,
 		.hdr_enable = hdr_enable,
+		.hdr_reference_peak_nits = hdr_reference_peak_nits,
 	};
 	memcpy(display->modifiers, hermes_kms_plane_modifiers,
 	       sizeof(display->modifiers));
@@ -5879,6 +5887,12 @@ static void __init hermes_kms_sanitize_mode_range(void)
 		pr_warn("%s: color_depth=%u has no matching scanout format, using automatic depth\n",
 			HERMES_KMS_DRIVER_NAME, color_depth);
 		color_depth = 0;
+	}
+	if (hdr_reference_peak_nits &&
+	    !hermes_kms_edid_hdr_peak_code(hdr_reference_peak_nits)) {
+		pr_warn("%s: hdr_reference_peak_nits=%u is outside 100-10000, leaving EDID luminance unspecified\n",
+			HERMES_KMS_DRIVER_NAME, hdr_reference_peak_nits);
+		hdr_reference_peak_nits = 0;
 	}
 	physical_width_mm = min(physical_width_mm,
 				(unsigned int)HERMES_KMS_EDID_MAX_SIZE_MM);
