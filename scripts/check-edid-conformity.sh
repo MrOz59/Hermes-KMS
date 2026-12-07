@@ -243,6 +243,15 @@ for variant in "${variants[@]}"; do
 	esac
 done
 
+# Check the opt-in HDR reference against an independent parser. Keep this
+# case in the decode tier so it does not need a version-specific baseline.
+"$TMP/edid-dump" --hdr --hdr-reference-peak-nits 1000 > "$TMP/hdr-reference.bin"
+edid-decode < "$TMP/hdr-reference.bin" > "$TMP/hdr-reference.decode"
+expect_in_decode hdr-reference "1000 nits uses peak luminance code 138" \
+    "Desired content max luminance: 138"
+expect_in_decode hdr-reference "1000 nits uses frame-average luminance code 138" \
+    "Desired content max frame-average luminance: 138"
+
 [ "$tier1_failed" -eq 0 ] || exit 1
 
 # ---------------------------------------------------------------------------
