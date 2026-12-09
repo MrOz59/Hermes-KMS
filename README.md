@@ -531,7 +531,7 @@ HDR10 metadata; it performs no RGB-to-P010 conversion, tone mapping or encoding.
 A compatible consumer must do those steps and signal its client correctly.
 See [docs/hdr-capture.md](docs/hdr-capture.md) for flags, units, cursor constraints,
 tests and end-to-end release gates, and
-[Hermes's integration guide](https://github.com/MrOz59/Hermes/blob/main/docs/hermes_kms_hdr.md)
+[Hermes's integration guide](https://github.com/Open-Pantheon/Hermes/blob/main/docs/hermes_kms_hdr.md)
 for that consumer's setup and GPU paths.
 
 ### Private session brokers

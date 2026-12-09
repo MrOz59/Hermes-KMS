@@ -14,10 +14,10 @@ pkgrel=1
 pkgdesc="Hermes-KMS zero-copy virtual display DRM/KMS driver (DKMS)"
 # x86_64 for the compositor package; the DKMS source and seat broker are 'any'.
 arch=('x86_64')
-url="https://github.com/MrOz59/Hermes-KMS"
+url="https://github.com/Open-Pantheon/Hermes-KMS"
 license=('GPL2' 'MIT')
 makedepends=('git' 'libdrm' 'mesa' 'pkgconf')
-source=("git+https://github.com/MrOz59/Hermes-KMS.git")
+source=("git+https://github.com/Open-Pantheon/Hermes-KMS.git")
 sha256sums=('SKIP')
 
 pkgver() {

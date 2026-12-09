@@ -6,7 +6,7 @@ Version:        0.4.1
 Release:        1%{?dist}
 Summary:        KWin support for Hermes-KMS virtual displays
 License:        MIT
-URL:            https://github.com/MrOz59/Hermes-KMS
+URL:            https://github.com/Open-Pantheon/Hermes-KMS
 Source0:        Hermes-KMS-%{version}.tar.gz
 
 BuildRequires:  make
