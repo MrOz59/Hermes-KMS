@@ -5,7 +5,7 @@ Version:        0.4.1
 Release:        1%{?dist}
 Summary:        Hermes-KMS virtual display driver (DKMS source)
 License:        GPL-2.0-only AND MIT
-URL:            https://github.com/MrOz59/Hermes-KMS
+URL:            https://github.com/Open-Pantheon/Hermes-KMS
 Source0:        Hermes-KMS-%{version}.tar.gz
 BuildArch:      noarch
 

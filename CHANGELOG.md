@@ -671,9 +671,9 @@ the warning at the bottom of this entry.
 > your graphics session. Do not run it on a machine where you cannot tolerate
 > an unstable display stack, and please report issues you hit.
 
-[0.4.0]: https://github.com/MrOz59/Hermes-KMS/releases/tag/v0.4.0
-[0.3.2]: https://github.com/MrOz59/Hermes-KMS/releases/tag/v0.3.2
-[0.3.1]: https://github.com/MrOz59/Hermes-KMS/releases/tag/v0.3.1
-[0.3.0]: https://github.com/MrOz59/Hermes-KMS/releases/tag/v0.3.0
-[0.2.0]: https://github.com/MrOz59/Hermes-KMS/releases/tag/v0.2.0
-[0.1.2]: https://github.com/MrOz59/Hermes-KMS/releases/tag/v0.1.2
+[0.4.0]: https://github.com/Open-Pantheon/Hermes-KMS/releases/tag/v0.4.0
+[0.3.2]: https://github.com/Open-Pantheon/Hermes-KMS/releases/tag/v0.3.2
+[0.3.1]: https://github.com/Open-Pantheon/Hermes-KMS/releases/tag/v0.3.1
+[0.3.0]: https://github.com/Open-Pantheon/Hermes-KMS/releases/tag/v0.3.0
+[0.2.0]: https://github.com/Open-Pantheon/Hermes-KMS/releases/tag/v0.2.0
+[0.1.2]: https://github.com/Open-Pantheon/Hermes-KMS/releases/tag/v0.1.2

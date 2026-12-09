@@ -117,7 +117,7 @@ separate milestones. See [the changelog](../CHANGELOG.md) for release history.
 
 ## Separate experiments
 
-The [`experimental/nvidia-zero-copy`](https://github.com/MrOz59/Hermes-KMS/tree/experimental/nvidia-zero-copy)
+The [`experimental/nvidia-zero-copy`](https://github.com/Open-Pantheon/Hermes-KMS/tree/experimental/nvidia-zero-copy)
 branch adds GPU-origin scanout/passthrough probes, full-frame EGL/CUDA content
 checks, modifier inspection and cross-process import-cache coherence experiments.
 These tools do not establish that KWin allocates the same layout or that a full
