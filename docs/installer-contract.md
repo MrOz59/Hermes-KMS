@@ -1,7 +1,7 @@
 # Hermes ecosystem installer: Hermes-KMS package contract
 
 Hermes-KMS ships an independent kernel component. The planned ecosystem
-installer will live in the **[Hermes repository](https://github.com/MrOz59/Hermes)**,
+installer will live in the **[Hermes repository](https://github.com/Open-Pantheon/Hermes)**,
 not in Hermes-KMS. This document is a **package and integration contract**, not
 an installer implementation or download link. The future Hermes installer
 should detect the Linux distribution, install the correct native package,
