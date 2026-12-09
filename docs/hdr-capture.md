@@ -77,7 +77,7 @@ returned fd even when conversion or encoding fails.
 
 ## Consumer integration and production release gates
 
-[Hermes's integration](https://github.com/MrOz59/Hermes/blob/main/docs/hermes_kms_hdr.md)
+[Hermes's integration](https://github.com/Open-Pantheon/Hermes/blob/main/docs/hermes_kms_hdr.md)
 consumes `ACQUIRE_FRAME2`, preserves ten-bit RGB, and reinitializes encoding when
 frame colour state changes. Updating the driver
 alone cannot enable correct HDR streaming in an older consumer. A consumer must:

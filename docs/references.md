@@ -29,12 +29,12 @@ must agree on that layout and its synchronization.
 | [EGL DMA-BUF import](https://registry.khronos.org/EGL/extensions/EXT/EGL_EXT_image_dma_buf_import.txt) | Fourcc, plane fd, offset and pitch attributes for creating an EGLImage. |
 | [EGL DMA-BUF modifier import](https://registry.khronos.org/EGL/extensions/EXT/EGL_EXT_image_dma_buf_import_modifiers.txt) | Explicit layout modifiers and queries for supported formats/modifiers. A listed or accepted import must still be checked against actual pixels. |
 | [NVIDIA encode/decode support matrix](https://developer.nvidia.com/video-encode-decode-support-matrix) | Hardware codec and ten-bit encode capabilities. NVENC support does not establish correct DMA-BUF/EGL import or zero-copy for a Hermes-KMS buffer. |
-| [Hermes HDR integration](https://github.com/MrOz59/Hermes/blob/main/docs/hermes_kms_hdr.md) | Reference consumer's setup, conversion/encoding paths, fallback behavior and end-to-end validation gates. It is a separate application and can evolve independently. |
+| [Hermes HDR integration](https://github.com/Open-Pantheon/Hermes/blob/main/docs/hermes_kms_hdr.md) | Reference consumer's setup, conversion/encoding paths, fallback behavior and end-to-end validation gates. It is a separate application and can evolve independently. |
 
 The historical NVIDIA import result is scoped to the tested driver/GPU in the
 [EGL checker guide](../tools/hermes-egl-import-check/README.md), not a statement
 about every NVIDIA release. The
-[experimental NVIDIA branch](https://github.com/MrOz59/Hermes-KMS/tree/experimental/nvidia-zero-copy)
+[experimental NVIDIA branch](https://github.com/Open-Pantheon/Hermes-KMS/tree/experimental/nvidia-zero-copy)
 contains further diagnostics; see [roadmap.md](roadmap.md#separate-experiments).
 
 ## Seats and service policy

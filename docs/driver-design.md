@@ -805,7 +805,7 @@ ILP32 layouts when a multilib toolchain is available.
 
 The established end-to-end zero-copy validation is linear XRGB8888 through
 VAAPI. The NVIDIA consumer uses a CPU-copy fallback; the
-[experimental branch](https://github.com/MrOz59/Hermes-KMS/tree/experimental/nvidia-zero-copy)
+[experimental branch](https://github.com/Open-Pantheon/Hermes-KMS/tree/experimental/nvidia-zero-copy)
 adds GPU-origin/import/cache-coherence diagnostics rather than a validated
 production replacement. `huge_gem` remains an experiment.
 

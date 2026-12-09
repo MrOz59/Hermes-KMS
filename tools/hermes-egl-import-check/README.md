@@ -163,7 +163,7 @@ deterministic.
 
 ## Separate experimental branch
 
-[`experimental/nvidia-zero-copy`](https://github.com/MrOz59/Hermes-KMS/tree/experimental/nvidia-zero-copy)
+[`experimental/nvidia-zero-copy`](https://github.com/Open-Pantheon/Hermes-KMS/tree/experimental/nvidia-zero-copy)
 contains additional GPU-origin scanout, modifier, full-frame CUDA-content and
 cross-process import-cache coherence probes. Their flags and availability must
 be checked on that branch; they are not tools shipped by `main`. A synthetic
