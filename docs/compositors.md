@@ -138,6 +138,12 @@ own `ExecStart` line, `/usr/bin/kwin_wayland_wrapper --xwayland`; check yours wi
 `systemctl --user cat plasma-kwin_wayland.service`. The login screen starts its
 own KWin and is not covered.
 
+If KWin crashes twice in a row with the pairing (`kwin_wayland_wrapper` restarts
+it after each crash), the next start is stock KWin and the desktop comes up
+without the pairing. It stays that way, at later logins too, until
+`$XDG_RUNTIME_DIR/hermes-kms-kwin/crashed` is deleted or the machine restarts.
+The journal of `plasma-kwin_wayland.service` says when this happened.
+
 KWin then runs without real-time scheduling, as above. To confirm, read the
 Hermes-KMS card's primary plane format with HDR on:
 `sudo grep -A8 'plane\[' /sys/kernel/debug/dri/*/state` should show a 10-bit

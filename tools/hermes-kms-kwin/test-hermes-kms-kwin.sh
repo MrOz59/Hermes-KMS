@@ -48,7 +48,7 @@ p=$(tr '\0' '\n' < /proc/$$/environ | sed -n 's/^LD_PRELOAD=//p')
 echo "LD_PRELOAD=${p:-unset}"
 echo "XDG_SESSION_ID=${XDG_SESSION_ID-unset}"
 echo "PATH=$PATH"
-env | grep -qE '^HERMES_KMS_KWIN_(PATH|LOGIND|GPU|CARD|PRELOAD)=' && echo "leaked helper variables" || echo "no helper variables"
+env | grep -qE '^HERMES_KMS_KWIN_(PATH|LOGIND|GPU|CARD|PRELOAD|SESSION|STOCK)=' && echo "leaked helper variables" || echo "no helper variables"
 EOF
 printf '#!/bin/sh\nexec kwin_wayland "$@"\n' > "$t/bin/kwin_wayland_wrapper"
 chmod 0755 "$t/bin/kwin_wayland" "$t/bin/kwin_wayland_wrapper"
@@ -133,6 +133,22 @@ run --session --check $pre > /dev/null 2>&1; expect "session check fails without
 ln -s /dev/null "$t/dri/card1"
 env -u XDG_RUNTIME_DIR PATH="$base_path" XDG_SESSION_ID=c7 sh "$helper" --session $pre -- kwin_wayland > "$t/fb3" 2>&1; expect "no runtime directory starts stock KWin" $? 0
 has "no runtime directory: stock KWin" "$t/fb3" "argv0=$t/bin/kwin_wayland"
+
+# Two crashes in a row with the pairing: stock KWin from then on.
+rm -rf "$t/runtime/hermes-kms-kwin"
+XDG_RUNTIME_DIR="$t/runtime" KWIN_RESTART_COUNT=1 run --session $pre -- kwin_wayland_wrapper > "$t/c1" 2>&1; expect "one crash keeps the pairing" $? 0
+has "one crash: staged KWin" "$t/c1" "argv0=$t/runtime/hermes-kms-kwin/real/kwin_wayland"
+XDG_RUNTIME_DIR="$t/runtime" KWIN_RESTART_COUNT=2 run --session $pre -- kwin_wayland_wrapper > "$t/c2" 2> "$t/c2err"; expect "two crashes start stock KWin" $? 0
+has "two crashes: stock KWin" "$t/c2" "argv0=$t/bin/kwin_wayland"
+has "two crashes: no preload" "$t/c2" "LD_PRELOAD=unset"
+has "two crashes: no helper variables" "$t/c2" "no helper variables"
+grep -q "KWin crashed 2 times in a row" "$t/c2err" && ok "two crashes say why" || { bad "two crashes message"; cat "$t/c2err"; }
+XDG_RUNTIME_DIR="$t/runtime" run --session $pre -- kwin_wayland_wrapper > "$t/c3" 2> "$t/c3err"; expect "next login after crashes" $? 0
+has "next login: stock KWin" "$t/c3" "argv0=$t/bin/kwin_wayland"
+grep -q "delete $t/runtime/hermes-kms-kwin/crashed or restart to try again" "$t/c3err" && ok "next login says how to retry" || { bad "retry message"; cat "$t/c3err"; }
+rm "$t/runtime/hermes-kms-kwin/crashed"
+XDG_RUNTIME_DIR="$t/runtime" KWIN_RESTART_COUNT=0 run --session $pre -- kwin_wayland_wrapper > "$t/c4" 2>&1; expect "pairing again after removing the marker" $? 0
+has "after the marker: staged KWin" "$t/c4" "argv0=$t/runtime/hermes-kms-kwin/real/kwin_wayland"
 
 if command -v setcap > /dev/null 2>&1 && command -v getcap > /dev/null 2>&1 && setcap cap_sys_nice+ep "$t/bin/kwin_wayland" 2> /dev/null; then
 	run --card /dev/null --dir "$t/caps" $pre -- kwin_wayland > /dev/null 2>&1

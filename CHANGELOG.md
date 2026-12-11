@@ -33,7 +33,8 @@ subject to change between minor releases.
   the GPU instead of KWin's 8-bit CPU copy. `hermes-kms-compositor` installs a
   `plasma-kwin_wayland.service` drop-in that uses it; a first line of
   `disabled` in `~/.config/hermes-kms/kwin-session` turns it off for that user.
-  If anything it needs is missing, KWin starts unchanged. The preload now
+  If anything it needs is missing, or KWin crashes twice in a row with it,
+  KWin starts unchanged. The preload now
   removes itself from `LD_PRELOAD`, so apps started by KWin don't load it.
 - `SET_OUTPUT` takes `HERMES_KMS_SET_OUTPUT_SDR_ONLY` (uapi 15, capability
   `HERMES_KMS_CAP_SDR_ONLY_OUTPUT`). On a card loaded with `hdr_enable`, the

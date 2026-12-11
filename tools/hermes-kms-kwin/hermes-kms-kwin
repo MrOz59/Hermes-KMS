@@ -39,6 +39,10 @@
 # unchanged when the user turned it off: a first line of "disabled" in
 # ${XDG_CONFIG_HOME:-$HOME/.config}/hermes-kms/kwin-session (Hermes writes this
 # file from its settings).
+# If KWin crashes twice in a row with the pairing (kwin_wayland_wrapper restarts
+# it and counts the crashes in KWIN_RESTART_COUNT), the next start is stock KWin,
+# and every start stays stock until DIR/crashed is removed or the machine
+# restarts, so a crash in the pairing can't keep the desktop from starting.
 #
 # Exit status: 0 ok, 2 usage, 3 a required file or device is missing or unsuitable.
 #
@@ -106,6 +110,9 @@ if [ "$session" = 1 ]; then
 	fi
 	dir=${dir:-${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/hermes-kms-kwin}}
 	[ -n "$dir" ] || [ "$check" = 1 ] || fail "XDG_RUNTIME_DIR is not set and no --dir was given"
+	if [ -n "$dir" ] && [ -f "$dir/crashed" ]; then
+		fail "KWin crashed with it earlier ($(head -n 1 "$dir/crashed")); delete $dir/crashed or restart to try again"
+	fi
 	cards=''
 	for node in "$devdir"/card*; do
 		[ -c "$node" ] && [ -n "$(hermes_role "$node")" ] && cards="$cards${cards:+ }$node"
@@ -188,9 +195,23 @@ if [ -n "$HERMES_KMS_KWIN_CARD" ]; then
 	export KWIN_DRM_DEVICES="$HERMES_KMS_KWIN_GPU:$HERMES_KMS_KWIN_CARD"
 	export KWIN_RENDER_NODES="$HERMES_KMS_KWIN_GPU"
 fi
+if [ "$HERMES_KMS_KWIN_SESSION" = 1 ]; then
+	# kwin_wayland_wrapper restarts KWin after a crash and counts the crashes in a
+	# row. After two, start stock KWin and keep doing so (see hermes-kms-kwin).
+	crashed="${0%/*}/crashed"
+	if [ ! -f "$crashed" ] && [ "${KWIN_RESTART_COUNT:-0}" -ge 2 ] 2> /dev/null; then
+		echo "KWin crashed $KWIN_RESTART_COUNT times in a row on $(date '+%F %T')" > "$crashed"
+	fi
+	if [ -f "$crashed" ]; then
+		echo "hermes-kms-kwin: $(head -n 1 "$crashed"); starting KWin without the GPU pairing" >&2
+		stock=$HERMES_KMS_KWIN_STOCK
+		unset HERMES_KMS_KWIN_PATH HERMES_KMS_KWIN_LOGIND HERMES_KMS_KWIN_GPU HERMES_KMS_KWIN_CARD HERMES_KMS_KWIN_PRELOAD HERMES_KMS_KWIN_SESSION HERMES_KMS_KWIN_STOCK
+		exec "$stock" "$@"
+	fi
+fi
 export HERMES_KMS_PAIR_GPU="$HERMES_KMS_KWIN_GPU"
 export LD_PRELOAD="$HERMES_KMS_KWIN_PRELOAD${LD_PRELOAD:+ $LD_PRELOAD}"
-unset HERMES_KMS_KWIN_PATH HERMES_KMS_KWIN_LOGIND HERMES_KMS_KWIN_GPU HERMES_KMS_KWIN_CARD HERMES_KMS_KWIN_PRELOAD
+unset HERMES_KMS_KWIN_PATH HERMES_KMS_KWIN_LOGIND HERMES_KMS_KWIN_GPU HERMES_KMS_KWIN_CARD HERMES_KMS_KWIN_PRELOAD HERMES_KMS_KWIN_SESSION HERMES_KMS_KWIN_STOCK
 exec "${0%/*}/real/kwin_wayland" "$@"
 EOF
 chmod 0700 "$shim.new"
@@ -201,5 +222,7 @@ export HERMES_KMS_KWIN_LOGIND=$logind
 export HERMES_KMS_KWIN_GPU=$gpu
 export HERMES_KMS_KWIN_CARD=$card
 export HERMES_KMS_KWIN_PRELOAD=$preload
+export HERMES_KMS_KWIN_SESSION=$session
+export HERMES_KMS_KWIN_STOCK=$kwin
 export PATH="$dir:$HERMES_KMS_KWIN_PATH"
 exec "$@"
