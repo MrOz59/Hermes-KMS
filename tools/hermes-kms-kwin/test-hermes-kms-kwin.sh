@@ -115,6 +115,17 @@ has "stock KWin is the installed one" "$t/fb" "argv0=$t/bin/kwin_wayland"
 has "stock KWin keeps quoted arguments" "$t/fb" "args=it's two words"
 has "stock KWin has no preload" "$t/fb" "LD_PRELOAD=unset"
 grep -q "preload $t/missing.so is missing; starting KWin without the GPU pairing" "$t/fberr" && ok "fallback says why" || { bad "fallback message"; cat "$t/fberr"; }
+mkdir -p "$t/home/.config/hermes-kms"
+echo disabled > "$t/home/.config/hermes-kms/kwin-session"
+HOME="$t/home" XDG_RUNTIME_DIR="$t/runtime" run --session $pre -- kwin_wayland > "$t/off" 2> "$t/offerr"; expect "turned off starts stock KWin" $? 0
+has "turned off: stock KWin" "$t/off" "argv0=$t/bin/kwin_wayland"
+grep -q "turned off in $t/home/.config/hermes-kms/kwin-session" "$t/offerr" && ok "turned off says why" || { bad "turned off message"; cat "$t/offerr"; }
+echo enabled > "$t/home/.config/hermes-kms/kwin-session"
+HOME="$t/home" XDG_RUNTIME_DIR="$t/runtime" run --session $pre -- kwin_wayland > "$t/on" 2>&1; expect "enabled pairs" $? 0
+has "enabled: staged KWin" "$t/on" "argv0=$t/runtime/hermes-kms-kwin/real/kwin_wayland"
+mkdir -p "$t/xdg/hermes-kms"; echo disabled > "$t/xdg/hermes-kms/kwin-session"
+HOME="$t/home" XDG_CONFIG_HOME="$t/xdg" XDG_RUNTIME_DIR="$t/runtime" run --session $pre -- kwin_wayland > "$t/off2" 2>&1; expect "XDG_CONFIG_HOME switch" $? 0
+has "XDG_CONFIG_HOME switch: stock KWin" "$t/off2" "argv0=$t/bin/kwin_wayland"
 rm "$t/dri/card1"
 XDG_RUNTIME_DIR="$t/runtime" run --session $pre -- kwin_wayland > "$t/fb2" 2>&1; expect "no Hermes-KMS card starts stock KWin" $? 0
 has "no card: stock KWin" "$t/fb2" "argv0=$t/bin/kwin_wayland"

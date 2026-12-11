@@ -35,7 +35,10 @@
 # Hermes-KMS cards (the host display included) get 10-bit dma-buf scanout. DIR
 # defaults to $XDG_RUNTIME_DIR/hermes-kms-kwin. When no Hermes-KMS card is
 # present, or the GPU, preload or kwin_wayland is missing, it says why on stderr
-# and runs COMMAND unchanged, so the desktop still starts.
+# and runs COMMAND unchanged, so the desktop still starts. It also runs COMMAND
+# unchanged when the user turned it off: a first line of "disabled" in
+# ${XDG_CONFIG_HOME:-$HOME/.config}/hermes-kms/kwin-session (Hermes writes this
+# file from its settings).
 #
 # Exit status: 0 ok, 2 usage, 3 a required file or device is missing or unsuitable.
 #
@@ -97,6 +100,10 @@ if [ "$session" = 1 ]; then
 		[ "$check" = 0 ] || exit 3
 		eval "exec $stock"
 	}
+	switch=${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/hermes-kms/kwin-session
+	if [ -r "$switch" ] && [ "$(head -n 1 "$switch" 2>/dev/null)" = disabled ]; then
+		fail "turned off in $switch"
+	fi
 	dir=${dir:-${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/hermes-kms-kwin}}
 	[ -n "$dir" ] || [ "$check" = 1 ] || fail "XDG_RUNTIME_DIR is not set and no --dir was given"
 	cards=''

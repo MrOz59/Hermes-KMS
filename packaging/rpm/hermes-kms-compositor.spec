@@ -41,6 +41,8 @@ make DESTDIR=%{buildroot} install-compositor
 %doc docs/compositors.md
 /usr/lib/hermes-kms/libhermes-kms-gpu-pair.so
 /usr/lib/hermes-kms/hermes-kms-kwin
+%dir /usr/lib/systemd/user/plasma-kwin_wayland.service.d
+/usr/lib/systemd/user/plasma-kwin_wayland.service.d/hermes-kms.conf
 
 %changelog
 * Tue Dec 01 2026 Hermes-KMS contributors - 0.4.1-1

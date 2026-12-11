@@ -119,21 +119,30 @@ GPU, preload or `kwin_wayland` is missing, it prints why and runs the command
 unchanged, so the desktop still starts. `--session --check` prints the cards and
 GPU it would use.
 
-On Plasma, a user drop-in for `plasma-kwin_wayland.service` does this:
+On Plasma, `hermes-kms-compositor` installs a drop-in for
+`plasma-kwin_wayland.service` that does this for every user:
 
 ```ini
-# ~/.config/systemd/user/plasma-kwin_wayland.service.d/hermes-kms.conf
+# /usr/lib/systemd/user/plasma-kwin_wayland.service.d/hermes-kms.conf
 [Service]
 ExecStart=
 ExecStart=/usr/lib/hermes-kms/hermes-kms-kwin --session -- /usr/bin/kwin_wayland_wrapper --xwayland
 ```
 
-Log out and back in to apply it; delete the file and log in again to undo it.
-Check the `ExecStart` line of your Plasma version first
-(`systemctl --user cat plasma-kwin_wayland.service`). KWin then runs without
-real-time scheduling, as above. To confirm, read the host card's plane format
-with HDR on: `sudo grep -A8 'plane\[' /sys/kernel/debug/dri/*/state` should show
-`AB30` or `XR30` on the Hermes-KMS card instead of `AR24`.
+It applies at the next login. To turn it off for one user, write `disabled` as
+the first line of `~/.config/hermes-kms/kwin-session` (Hermes does this from its
+settings) and log in again; `enabled`, or no file, turns it back on. To remove it
+for everyone, mask it with an empty file of the same name in
+`/etc/systemd/user/plasma-kwin_wayland.service.d/`. The drop-in assumes Plasma's
+own `ExecStart` line, `/usr/bin/kwin_wayland_wrapper --xwayland`; check yours with
+`systemctl --user cat plasma-kwin_wayland.service`. The login screen starts its
+own KWin and is not covered.
+
+KWin then runs without real-time scheduling, as above. To confirm, read the
+Hermes-KMS card's primary plane format with HDR on:
+`sudo grep -A8 'plane\[' /sys/kernel/debug/dri/*/state` should show a 10-bit
+format (`AR30`, `AB30` or `XR30`) instead of `AR24`. On the test machine the host
+card's primary plane showed `AR30` with KWin 6.8.4.
 
 Debugging: `HERMES_KMS_PAIR_DEBUG=1` logs the preload's decisions, and
 `HERMES_KMS_PAIR_TRACE=1` prints the objects and properties of every atomic

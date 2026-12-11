@@ -326,6 +326,8 @@ install-compositor: tools/hermes-kms-gpu-pair/libhermes-kms-gpu-pair.so
 		'$(DESTDIR)/usr/lib/hermes-kms/libhermes-kms-gpu-pair.so'
 	install -Dm0755 tools/hermes-kms-kwin/hermes-kms-kwin \
 		'$(DESTDIR)/usr/lib/hermes-kms/hermes-kms-kwin'
+	install -Dm0644 packaging/systemd/plasma-kwin_wayland.service.d/hermes-kms.conf \
+		'$(DESTDIR)/usr/lib/systemd/user/plasma-kwin_wayland.service.d/hermes-kms.conf'
 
 tools: tools/hermes-kmsctl/hermes-kmsctl tools/hermes-kms-import-check/hermes-kms-import-check \
 	tools/hermes-egl-import-check/hermes-egl-import-check tools/hermes-egl-import-check/pitch-detect \
