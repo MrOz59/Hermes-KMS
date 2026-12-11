@@ -5,6 +5,9 @@
 # /dev/null stands in for a Hermes-KMS card, /dev/full for a Hermes-KMS render
 # node and /dev/zero for the GPU render node.
 set -u
+# Start from a clean environment: CI runners set XDG_CONFIG_HOME, and the
+# tests below set these where they need them.
+unset XDG_CONFIG_HOME XDG_RUNTIME_DIR KWIN_RESTART_COUNT KWIN_DRM_DEVICES KWIN_RENDER_NODES HERMES_KMS_PAIR_GPU LD_PRELOAD
 
 here=$(cd "$(dirname "$0")" && pwd)
 helper=$here/hermes-kms-kwin
