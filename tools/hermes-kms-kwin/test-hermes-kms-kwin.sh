@@ -95,6 +95,10 @@ run --card /dev/null --dir "$t/stage" $pre > /dev/null 2>&1; expect "needs a com
 run --bogus > /dev/null 2>&1; expect "rejects unknown options" $? 2
 
 # --session: the whole desktop session keeps its cards and logind session.
+# The pairing is opt-in: turn it on for these tests, then check the switch.
+mkdir -p "$t/home/.config/hermes-kms"
+echo enabled > "$t/home/.config/hermes-kms/kwin-session"
+export HOME="$t/home"
 ln -s /dev/zero "$t/dri/card0"
 ln -s /dev/null "$t/dri/card1"
 run --session --check $pre > "$t/scheck" 2>&1; expect "session check passes" $? 0
@@ -118,11 +122,16 @@ has "stock KWin is the installed one" "$t/fb" "argv0=$t/bin/kwin_wayland"
 has "stock KWin keeps quoted arguments" "$t/fb" "args=it's two words"
 has "stock KWin has no preload" "$t/fb" "LD_PRELOAD=unset"
 grep -q "preload $t/missing.so is missing; starting KWin without the GPU pairing" "$t/fberr" && ok "fallback says why" || { bad "fallback message"; cat "$t/fberr"; }
-mkdir -p "$t/home/.config/hermes-kms"
 echo disabled > "$t/home/.config/hermes-kms/kwin-session"
 HOME="$t/home" XDG_RUNTIME_DIR="$t/runtime" run --session $pre -- kwin_wayland > "$t/off" 2> "$t/offerr"; expect "turned off starts stock KWin" $? 0
 has "turned off: stock KWin" "$t/off" "argv0=$t/bin/kwin_wayland"
-grep -q "turned off in $t/home/.config/hermes-kms/kwin-session" "$t/offerr" && ok "turned off says why" || { bad "turned off message"; cat "$t/offerr"; }
+grep -q "not turned on (it is on when the first line of $t/home/.config/hermes-kms/kwin-session is \"enabled\")" "$t/offerr" && ok "turned off says why" || { bad "turned off message"; cat "$t/offerr"; }
+rm "$t/home/.config/hermes-kms/kwin-session"
+HOME="$t/home" XDG_RUNTIME_DIR="$t/runtime" run --session $pre -- kwin_wayland > "$t/nofile" 2>&1; expect "no switch file starts stock KWin" $? 0
+has "no switch file: stock KWin" "$t/nofile" "argv0=$t/bin/kwin_wayland"
+echo "something else" > "$t/home/.config/hermes-kms/kwin-session"
+HOME="$t/home" XDG_RUNTIME_DIR="$t/runtime" run --session $pre -- kwin_wayland > "$t/junk" 2>&1; expect "unknown switch value starts stock KWin" $? 0
+has "unknown switch value: stock KWin" "$t/junk" "argv0=$t/bin/kwin_wayland"
 echo enabled > "$t/home/.config/hermes-kms/kwin-session"
 HOME="$t/home" XDG_RUNTIME_DIR="$t/runtime" run --session $pre -- kwin_wayland > "$t/on" 2>&1; expect "enabled pairs" $? 0
 has "enabled: staged KWin" "$t/on" "argv0=$t/runtime/hermes-kms-kwin/real/kwin_wayland"
