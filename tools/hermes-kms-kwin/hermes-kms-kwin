@@ -35,10 +35,11 @@
 # Hermes-KMS cards (the host display included) get 10-bit dma-buf scanout. DIR
 # defaults to $XDG_RUNTIME_DIR/hermes-kms-kwin. When no Hermes-KMS card is
 # present, or the GPU, preload or kwin_wayland is missing, it says why on stderr
-# and runs COMMAND unchanged, so the desktop still starts. It also runs COMMAND
-# unchanged when the user turned it off: a first line of "disabled" in
-# ${XDG_CONFIG_HOME:-$HOME/.config}/hermes-kms/kwin-session (Hermes writes this
-# file from its settings).
+# and runs COMMAND unchanged, so the desktop still starts. The pairing is off
+# unless the user turned it on: only a first line of "enabled" in
+# ${XDG_CONFIG_HOME:-$HOME/.config}/hermes-kms/kwin-session turns it on (Hermes
+# writes this file from its settings); with no file, or anything else in it,
+# COMMAND runs unchanged.
 # If KWin crashes twice in a row with the pairing (kwin_wayland_wrapper restarts
 # it and counts the crashes in KWIN_RESTART_COUNT), the next start is stock KWin,
 # and every start stays stock until DIR/crashed is removed or the machine
@@ -105,8 +106,8 @@ if [ "$session" = 1 ]; then
 		eval "exec $stock"
 	}
 	switch=${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/hermes-kms/kwin-session
-	if [ -r "$switch" ] && [ "$(head -n 1 "$switch" 2>/dev/null)" = disabled ]; then
-		fail "turned off in $switch"
+	if [ ! -r "$switch" ] || [ "$(head -n 1 "$switch" 2>/dev/null)" != enabled ]; then
+		fail "not turned on (it is on when the first line of $switch is \"enabled\")"
 	fi
 	dir=${dir:-${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/hermes-kms-kwin}}
 	[ -n "$dir" ] || [ "$check" = 1 ] || fail "XDG_RUNTIME_DIR is not set and no --dir was given"

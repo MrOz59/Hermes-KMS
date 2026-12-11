@@ -129,9 +129,10 @@ ExecStart=
 ExecStart=/usr/lib/hermes-kms/hermes-kms-kwin --session -- /usr/bin/kwin_wayland_wrapper --xwayland
 ```
 
-It applies at the next login. To turn it off for one user, write `disabled` as
+It is off by default and in beta. To turn it on for one user, write `enabled` as
 the first line of `~/.config/hermes-kms/kwin-session` (Hermes does this from its
-settings) and log in again; `enabled`, or no file, turns it back on. To remove it
+settings), then log out and log in again: it only applies at the next login.
+`disabled`, anything else, or no file leaves KWin unchanged. To remove it
 for everyone, mask it with an empty file of the same name in
 `/etc/systemd/user/plasma-kwin_wayland.service.d/`. The drop-in assumes Plasma's
 own `ExecStart` line, `/usr/bin/kwin_wayland_wrapper --xwayland`; check yours with

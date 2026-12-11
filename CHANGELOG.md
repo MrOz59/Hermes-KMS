@@ -31,8 +31,9 @@ subject to change between minor releases.
 - `hermes-kms-kwin --session` starts a whole Plasma desktop's KWin with the
   GPU-pairing preload, so the Hermes-KMS host display gets 10-bit frames from
   the GPU instead of KWin's 8-bit CPU copy. `hermes-kms-compositor` installs a
-  `plasma-kwin_wayland.service` drop-in that uses it; a first line of
-  `disabled` in `~/.config/hermes-kms/kwin-session` turns it off for that user.
+  `plasma-kwin_wayland.service` drop-in that uses it. It is off by default
+  (beta): a first line of `enabled` in `~/.config/hermes-kms/kwin-session`
+  turns it on for that user at their next login.
   If anything it needs is missing, or KWin crashes twice in a row with it,
   KWin starts unchanged. The preload now
   removes itself from `LD_PRELOAD`, so apps started by KWin don't load it.
