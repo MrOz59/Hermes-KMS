@@ -5,6 +5,7 @@
 #
 #   hermes-kms-kwin --card CARD [--gpu RENDER] --dir DIR [--preload LIB] [--logind] -- COMMAND [ARGS...]
 #   hermes-kms-kwin --check --card CARD [--gpu RENDER] [--preload LIB]
+#   hermes-kms-kwin --session [--check] [--gpu RENDER] [--dir DIR] [--preload LIB] -- COMMAND [ARGS...]
 #   hermes-kms-kwin --version
 #
 # COMMAND is normally `kwin_wayland_wrapper --drm ...` or `kwin_wayland --drm ...`.
@@ -28,6 +29,21 @@
 # KWIN_DRM_DEVICES, KWIN_RENDER_NODES, HERMES_KMS_PAIR_GPU and XDG_SESSION_ID in
 # the session you start inside it.
 #
+# --session is for a whole desktop session (for example Plasma's
+# plasma-kwin_wayland.service): KWin keeps every card, its logind session and
+# its own device choice; only the preload and HERMES_KMS_PAIR_GPU are added, so
+# Hermes-KMS cards (the host display included) get 10-bit dma-buf scanout. DIR
+# defaults to $XDG_RUNTIME_DIR/hermes-kms-kwin. When no Hermes-KMS card is
+# present, or the GPU, preload or kwin_wayland is missing, it says why on stderr
+# and runs COMMAND unchanged, so the desktop still starts. It also runs COMMAND
+# unchanged when the user turned it off: a first line of "disabled" in
+# ${XDG_CONFIG_HOME:-$HOME/.config}/hermes-kms/kwin-session (Hermes writes this
+# file from its settings).
+# If KWin crashes twice in a row with the pairing (kwin_wayland_wrapper restarts
+# it and counts the crashes in KWIN_RESTART_COUNT), the next start is stock KWin,
+# and every start stays stock until DIR/crashed is removed or the machine
+# restarts, so a crash in the pairing can't keep the desktop from starting.
+#
 # Exit status: 0 ok, 2 usage, 3 a required file or device is missing or unsuitable.
 #
 # Tests only: HERMES_KMS_KWIN_SYSFS (sysfs root), HERMES_KMS_KWIN_DEVDIR (DRM
@@ -35,15 +51,15 @@
 
 set -eu
 
-version=1
+version=2
 prog=${0##*/}
 sysfs=${HERMES_KMS_KWIN_SYSFS:-/sys}
 devdir=${HERMES_KMS_KWIN_DEVDIR:-/dev/dri}
 preload=/usr/lib/hermes-kms/libhermes-kms-gpu-pair.so
-card='' gpu='' dir='' check=0 logind=0
+card='' gpu='' dir='' check=0 logind=0 session=0
 
 usage() {
-	sed -n 's/^#   //p' "$0" | head -3 >&2
+	sed -n 's/^#   //p' "$0" | head -4 >&2
 	exit 2
 }
 fail() {
@@ -68,16 +84,46 @@ while [ $# -gt 0 ]; do
 	--preload) [ $# -ge 2 ] || usage; preload=$2; shift 2 ;;
 	--logind) logind=1; shift ;;
 	--check) check=1; shift ;;
+	--session) session=1; shift ;;
 	--version) echo "$prog $version"; exit 0 ;;
 	--) shift; break ;;
 	*) usage ;;
 	esac
 done
 
-[ -n "$card" ] || usage
-[ -c "$card" ] || fail "$card is not a character device"
-role=$(hermes_role "$card")
-[ -n "$role" ] || fail "$card is not a Hermes-KMS card"
+if [ "$session" = 1 ]; then
+	[ -z "$card" ] && [ "$logind" = 0 ] || usage
+	[ "$check" = 1 ] || [ $# -gt 0 ] || usage
+	# Anything missing means stock KWin, not a desktop that won't start.
+	stock=''
+	for arg in "$@"; do
+		stock="$stock '$(printf '%s' "$arg" | sed "s/'/'\\\\''/g")'"
+	done
+	fail() {
+		printf '%s: %s; starting KWin without the GPU pairing\n' "$prog" "$1" >&2
+		[ "$check" = 0 ] || exit 3
+		eval "exec $stock"
+	}
+	switch=${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/hermes-kms/kwin-session
+	if [ -r "$switch" ] && [ "$(head -n 1 "$switch" 2>/dev/null)" = disabled ]; then
+		fail "turned off in $switch"
+	fi
+	dir=${dir:-${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/hermes-kms-kwin}}
+	[ -n "$dir" ] || [ "$check" = 1 ] || fail "XDG_RUNTIME_DIR is not set and no --dir was given"
+	if [ -n "$dir" ] && [ -f "$dir/crashed" ]; then
+		fail "KWin crashed with it earlier ($(head -n 1 "$dir/crashed")); delete $dir/crashed or restart to try again"
+	fi
+	cards=''
+	for node in "$devdir"/card*; do
+		[ -c "$node" ] && [ -n "$(hermes_role "$node")" ] && cards="$cards${cards:+ }$node"
+	done
+	[ -n "$cards" ] || fail "no Hermes-KMS card in $devdir"
+else
+	[ -n "$card" ] || usage
+	[ -c "$card" ] || fail "$card is not a character device"
+	role=$(hermes_role "$card")
+	[ -n "$role" ] || fail "$card is not a Hermes-KMS card"
+fi
 
 if [ -z "$gpu" ]; then
 	# The same default as the preload: the first render node that is not Hermes-KMS.
@@ -102,7 +148,11 @@ fi
 [ -f "$kwin" ] && [ -r "$kwin" ] || fail "cannot read $kwin"
 
 if [ "$check" = 1 ]; then
-	printf 'ok card=%s role=%s gpu=%s preload=%s kwin=%s\n' "$card" "$role" "$gpu" "$preload" "$kwin"
+	if [ "$session" = 1 ]; then
+		printf 'ok session cards=%s gpu=%s preload=%s kwin=%s\n' "$cards" "$gpu" "$preload" "$kwin"
+	else
+		printf 'ok card=%s role=%s gpu=%s preload=%s kwin=%s\n' "$card" "$role" "$gpu" "$preload" "$kwin"
+	fi
 	exit 0
 fi
 
@@ -112,7 +162,7 @@ case $dir in
 *) fail "--dir must be an absolute path" ;;
 esac
 case $dir in *:*) fail "--dir must not contain ':'" ;; esac
-(umask 077 && mkdir -p "$dir/real")
+(umask 077 && mkdir -p "$dir/real") || fail "cannot create $dir/real"
 # The staged files must be this user's alone: anyone who can replace them runs
 # code inside KWin.
 for path in "$dir" "$dir/real"; do
@@ -130,7 +180,7 @@ done
 # A plain byte copy: no extended attributes, so no file capabilities.
 real=$dir/real/kwin_wayland
 rm -f "$real.new"
-(umask 077 && cat "$kwin" > "$real.new")
+(umask 077 && cat "$kwin" > "$real.new") || fail "cannot copy $kwin to $dir/real"
 chmod 0700 "$real.new"
 mv -f "$real.new" "$real"
 
@@ -140,12 +190,28 @@ rm -f "$shim.new"
 #!/bin/sh
 # Written by hermes-kms-kwin: start the staged KWin with the GPU pairing.
 export PATH="$HERMES_KMS_KWIN_PATH"
-[ "$HERMES_KMS_KWIN_LOGIND" = 1 ] || export XDG_SESSION_ID=none
-export KWIN_DRM_DEVICES="$HERMES_KMS_KWIN_GPU:$HERMES_KMS_KWIN_CARD"
-export KWIN_RENDER_NODES="$HERMES_KMS_KWIN_GPU"
+if [ -n "$HERMES_KMS_KWIN_CARD" ]; then
+	[ "$HERMES_KMS_KWIN_LOGIND" = 1 ] || export XDG_SESSION_ID=none
+	export KWIN_DRM_DEVICES="$HERMES_KMS_KWIN_GPU:$HERMES_KMS_KWIN_CARD"
+	export KWIN_RENDER_NODES="$HERMES_KMS_KWIN_GPU"
+fi
+if [ "$HERMES_KMS_KWIN_SESSION" = 1 ]; then
+	# kwin_wayland_wrapper restarts KWin after a crash and counts the crashes in a
+	# row. After two, start stock KWin and keep doing so (see hermes-kms-kwin).
+	crashed="${0%/*}/crashed"
+	if [ ! -f "$crashed" ] && [ "${KWIN_RESTART_COUNT:-0}" -ge 2 ] 2> /dev/null; then
+		echo "KWin crashed $KWIN_RESTART_COUNT times in a row on $(date '+%F %T')" > "$crashed"
+	fi
+	if [ -f "$crashed" ]; then
+		echo "hermes-kms-kwin: $(head -n 1 "$crashed"); starting KWin without the GPU pairing" >&2
+		stock=$HERMES_KMS_KWIN_STOCK
+		unset HERMES_KMS_KWIN_PATH HERMES_KMS_KWIN_LOGIND HERMES_KMS_KWIN_GPU HERMES_KMS_KWIN_CARD HERMES_KMS_KWIN_PRELOAD HERMES_KMS_KWIN_SESSION HERMES_KMS_KWIN_STOCK
+		exec "$stock" "$@"
+	fi
+fi
 export HERMES_KMS_PAIR_GPU="$HERMES_KMS_KWIN_GPU"
 export LD_PRELOAD="$HERMES_KMS_KWIN_PRELOAD${LD_PRELOAD:+ $LD_PRELOAD}"
-unset HERMES_KMS_KWIN_PATH HERMES_KMS_KWIN_LOGIND HERMES_KMS_KWIN_GPU HERMES_KMS_KWIN_CARD HERMES_KMS_KWIN_PRELOAD
+unset HERMES_KMS_KWIN_PATH HERMES_KMS_KWIN_LOGIND HERMES_KMS_KWIN_GPU HERMES_KMS_KWIN_CARD HERMES_KMS_KWIN_PRELOAD HERMES_KMS_KWIN_SESSION HERMES_KMS_KWIN_STOCK
 exec "${0%/*}/real/kwin_wayland" "$@"
 EOF
 chmod 0700 "$shim.new"
@@ -156,5 +222,7 @@ export HERMES_KMS_KWIN_LOGIND=$logind
 export HERMES_KMS_KWIN_GPU=$gpu
 export HERMES_KMS_KWIN_CARD=$card
 export HERMES_KMS_KWIN_PRELOAD=$preload
+export HERMES_KMS_KWIN_SESSION=$session
+export HERMES_KMS_KWIN_STOCK=$kwin
 export PATH="$dir:$HERMES_KMS_KWIN_PATH"
 exec "$@"

@@ -13,6 +13,8 @@
 int hermes_kms_gpu_pair_rewrite(drmDevicePtr *devs, int count);
 int hermes_kms_gpu_pair_missing(drmDevicePtr *devs, int count);
 int hermes_kms_gpu_pair_unfold(drmDevicePtr *devs, int count, int max);
+#include <stdbool.h>
+bool hermes_kms_gpu_pair_strip_preload(const char *in, char *out, size_t size);
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -35,6 +37,16 @@ int main(void)
 	fputs("session\n", f);
 	fclose(f);
 	setenv("HERMES_KMS_PAIR_SYSFS", root, 1);
+
+	char kept[256];
+	CHECK(hermes_kms_gpu_pair_strip_preload("/usr/lib/hermes-kms/libhermes-kms-gpu-pair.so", kept, sizeof(kept)));
+	CHECK(strcmp(kept, "") == 0);
+	CHECK(hermes_kms_gpu_pair_strip_preload("/a/x.so:/b/libhermes-kms-gpu-pair.so  /c/y.so", kept, sizeof(kept)));
+	CHECK(strcmp(kept, "/a/x.so /c/y.so") == 0);
+	CHECK(!hermes_kms_gpu_pair_strip_preload("/a/libhermes-kms-gpu-pair.so.1 /b/xlibhermes-kms-gpu-pair.so", kept, sizeof(kept)));
+	CHECK(strcmp(kept, "/a/libhermes-kms-gpu-pair.so.1 /b/xlibhermes-kms-gpu-pair.so") == 0);
+	/* Loaded by LD_PRELOAD for this test, the library has already left it. */
+	CHECK(!getenv("LD_PRELOAD") || !strstr(getenv("LD_PRELOAD"), "libhermes-kms-gpu-pair.so"));
 
 	drmPciBusInfo gpu_bus = { .domain = 0, .bus = 3, .dev = 0, .func = 0 };
 	drmPciDeviceInfo gpu_info = { .vendor_id = 0x1002, .device_id = 0x7550 };
