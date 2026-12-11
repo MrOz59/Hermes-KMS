@@ -41,6 +41,9 @@
  *                                           card fails, print its plane, CRTC and
  *                                           connector properties (first 5 failures)
  *
+ * Once loaded, the library removes itself from LD_PRELOAD, so the programs
+ * the compositor starts (Xwayland, apps, games) don't load it.
+ *
  * libdrm also folds every Hermes-KMS card into one entry: it tells platform
  * devices apart by MODALIAS, which is "platform:hermes-kms" for all of them
  * (drmFoldDuplicatedDevices). For the compositor, the drmGetDevices2() hook
@@ -79,6 +82,60 @@ struct hkp_redirect {
 	int render_fd;  /* our fd for the GPU render node backing it */
 };
 static struct hkp_redirect hkp_redirects[HKP_MAX_REDIRECTS];
+
+/*
+ * Copy LD_PRELOAD value `in` to `out` without the entries naming this library
+ * (any directory). Entries are separated by spaces or colons, as ld.so reads
+ * them; the result is space separated. Returns true if an entry was removed.
+ */
+bool hermes_kms_gpu_pair_strip_preload(const char *in, char *out, size_t size)
+{
+	static const char self[] = "libhermes-kms-gpu-pair.so";
+	size_t used = 0;
+	bool removed = false;
+
+	if (!size)
+		return false;
+	out[0] = '\0';
+	while (in && *in) {
+		size_t len = strcspn(in, " :");
+		const char *slash = memrchr(in, '/', len);
+		const char *base = slash ? slash + 1 : in;
+		size_t base_len = len - (size_t)(base - in);
+
+		if (len && base_len == sizeof(self) - 1 && !memcmp(base, self, base_len)) {
+			removed = true;
+		} else if (len && used + !!used + len < size) {
+			if (used)
+				out[used++] = ' ';
+			memcpy(out + used, in, len);
+			used += len;
+			out[used] = '\0';
+		}
+		in += len;
+		in += strspn(in, " :");
+	}
+	return removed;
+}
+
+__attribute__((constructor)) static void hkp_leave_preload(void)
+{
+	const char *v = getenv("LD_PRELOAD");
+	char *rest;
+
+	if (!v)
+		return;
+	rest = malloc(strlen(v) + 1);
+	if (!rest)
+		return;
+	if (hermes_kms_gpu_pair_strip_preload(v, rest, strlen(v) + 1)) {
+		if (*rest)
+			setenv("LD_PRELOAD", rest, 1);
+		else
+			unsetenv("LD_PRELOAD");
+	}
+	free(rest);
+}
 
 static bool hkp_debug(void)
 {

@@ -92,15 +92,48 @@ Requirements and limits:
   reopens that name for DRM lease clients such as Xwayland.
 - **No real-time scheduling.** The copy has no `CAP_SYS_NICE`, so KWin cannot
   raise its own scheduling priority.
-- **Environment.** KWin passes its environment to what it starts. Unset
-  `LD_PRELOAD`, `KWIN_DRM_DEVICES`, `KWIN_RENDER_NODES`, `HERMES_KMS_PAIR_GPU`
-  and `XDG_SESSION_ID` in the session you start inside it.
+- **Environment.** KWin passes its environment to what it starts. The preload
+  removes itself from `LD_PRELOAD` once loaded; unset `KWIN_DRM_DEVICES`,
+  `KWIN_RENDER_NODES`, `HERMES_KMS_PAIR_GPU` and `XDG_SESSION_ID` in the
+  session you start inside it.
 - **HDR** uses the card's default HDR10 advertisement. Enable HDR for the
   output in a standalone KWin session with `kscreen-doctor`. Hermes can
   activate it when an HDR client starts streaming.
 - **Capture** works as for any compositor: the frames are on the card, so
   `ACQUIRE_FRAME2` returns them with their colour state
   ([HDR capture contract](hdr-capture.md)).
+
+### Whole desktop sessions
+
+A normal Plasma desktop drives the Hermes-KMS host card next to the physical
+monitors, and has the same 8-bit CPU copy on it. `--session` adds only the
+preload: KWin keeps every card, its logind session and its own device choice.
+
+```sh
+/usr/lib/hermes-kms/hermes-kms-kwin --session -- /usr/bin/kwin_wayland_wrapper --xwayland
+```
+
+`--card` and `--logind` don't apply. `--dir` defaults to
+`$XDG_RUNTIME_DIR/hermes-kms-kwin`. When no Hermes-KMS card is present, or the
+GPU, preload or `kwin_wayland` is missing, it prints why and runs the command
+unchanged, so the desktop still starts. `--session --check` prints the cards and
+GPU it would use.
+
+On Plasma, a user drop-in for `plasma-kwin_wayland.service` does this:
+
+```ini
+# ~/.config/systemd/user/plasma-kwin_wayland.service.d/hermes-kms.conf
+[Service]
+ExecStart=
+ExecStart=/usr/lib/hermes-kms/hermes-kms-kwin --session -- /usr/bin/kwin_wayland_wrapper --xwayland
+```
+
+Log out and back in to apply it; delete the file and log in again to undo it.
+Check the `ExecStart` line of your Plasma version first
+(`systemctl --user cat plasma-kwin_wayland.service`). KWin then runs without
+real-time scheduling, as above. To confirm, read the host card's plane format
+with HDR on: `sudo grep -A8 'plane\[' /sys/kernel/debug/dri/*/state` should show
+`AB30` or `XR30` on the Hermes-KMS card instead of `AR24`.
 
 Debugging: `HERMES_KMS_PAIR_DEBUG=1` logs the preload's decisions, and
 `HERMES_KMS_PAIR_TRACE=1` prints the objects and properties of every atomic
